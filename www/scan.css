@@ -175,8 +175,9 @@
 @media (max-width: 860px){ .sc-lib{ grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ===== PC 0.28 / ĐT 0.13: thu phóng ảnh xem trước; nút chế độ xuống hàng (hết chèn lẫn nhau) ===== */
-.sc-scroll{ position: absolute; inset: 0; display: flex; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; }
-.sc-scroll.is-zoom{ cursor: grab; }
+/* ĐT 2.8: chưa phóng to thì vuốt dọc trên ảnh phải cuộn được CẢ TRANG (trước: overscroll-behavior: contain chặn → ảnh chiếm ~62% màn hình, vuốt lên xuống không được); phóng to rồi mới giữ vuốt để kéo ảnh */
+.sc-scroll{ position: absolute; inset: 0; display: flex; overflow: auto; overscroll-behavior: auto; touch-action: pan-y; }
+.sc-scroll.is-zoom{ cursor: grab; overscroll-behavior: contain; }
 .sc-scroll .sc-cv{ flex: none; margin: auto; max-width: none; max-height: none; user-select: none; -webkit-user-drag: none; }
 .sc-ic.sc-zfit{ width: auto; min-width: 54px; padding: 0 8px; font: inherit; font-size: calc(12.5px * var(--fs, 1)); font-weight: 700; }
 

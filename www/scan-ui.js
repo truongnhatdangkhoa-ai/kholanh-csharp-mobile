@@ -150,6 +150,7 @@
             '<div class="sc-seg sc-seg-sm" id="scFmt"><button type="button" data-fmt="a4">Khổ A4</button><button type="button" data-fmt="fit">Theo ảnh</button></div>' +
             '<button type="button" class="sc-btn sc-wide" data-act="save-pdf">' + svg('save') + '<span id="scSaveTxt">Xuất PDF</span></button>' +
             (host.share ? '<button type="button" class="sc-btn sc-wide" data-act="share-pdf">' + svg('share') + '<span>Chia sẻ PDF (Zalo, Email…)</span></button>' : '') +
+            (host.sendPc ? '<button type="button" class="sc-btn sc-wide sc-pri" data-act="send-pc-pdf">' + svg('share') + '<span>Gửi PDF về máy tính</span></button><div class="sc-row"><button type="button" class="sc-link" data-act="send-pc-img">Gửi ảnh gốc về máy tính</button><button type="button" class="sc-link" data-act="pc-setup">Ghép / hủy ghép máy tính</button></div>' : '') +
             '<div class="sc-row"><button type="button" class="sc-link" data-act="save-jpg">Xuất trang này thành ảnh JPG</button><button type="button" class="sc-link sc-danger" data-act="clear">Tài liệu mới</button></div>' +
             '<div class="sc-row"><button type="button" class="sc-link" data-act="save-zip" id="scZipBtn">Xuất tất cả trang thành ảnh JPG (ZIP)</button></div>' +
             '<div class="sc-row"><button type="button" class="sc-link" data-act="save-zippdf" id="scZipPdfBtn">Tách mỗi trang thành 1 file PDF (ZIP)</button></div>' +
@@ -676,6 +677,21 @@
       }).catch(function (e) { if (e && /abort|cancel/i.test(e.name + e.message)) return; toast('Không lưu được: ' + (e && e.message || e), true); })
         .then(function () { setBusy(false); });
     }
+    // ĐT 2.8: gửi về máy tính qua Google Drive cá nhân (host.sendPc(files, onProg) → số file; host.pcSetup() mở hộp ghép)
+    function sendPc(kind) {
+      if (st.busy || !st.pages.length) return;
+      if (host.pcPaired && !host.pcPaired()) { host.pcSetup && host.pcSetup(); return; }
+      var name = exportName(), made;
+      setBusy(true, kind === 'img' ? 'Đang chuẩn bị ảnh gốc…' : 'Đang tạo PDF…');
+      if (kind === 'img') made = Promise.resolve(st.pages.map(function (pg, i) { var n = String(i + 1); while (n.length < String(st.pages.length).length) n = '0' + n; return { blob: pg.blob, name: name + '_goc' + (st.pages.length > 1 ? '_trang' + n : '') + '.jpg' }; }));
+      else made = buildPdf().then(function (f) { return [f]; });
+      made.then(function (files) {
+        return host.sendPc(files, function (k, n) { setBusy(true, 'Đang gửi về máy tính ' + k + '/' + n + '…'); }).then(function (n) {
+          toast('Đã gửi ' + n + ' file về máy tính — mở Scan tài liệu › Nhận từ điện thoại trên PC.');
+        });
+      }).catch(function (e) { toast('Không gửi được: ' + (e && e.message || e), true); })
+        .then(function () { setBusy(false); });
+    }
     function saveJpg() {
       var pg = curPage(); if (!pg || st.busy) return;
       var name = exportName() + (st.pages.length > 1 ? '_trang' + (st.cur + 1) : '') + '.jpg';
@@ -870,6 +886,9 @@
       else if (a === 'save-local') saveLocal();
       else if (a === 'save-pdf') savePdf(false);
       else if (a === 'share-pdf') savePdf(true);
+      else if (a === 'send-pc-pdf') sendPc('pdf');
+      else if (a === 'send-pc-img') sendPc('img');
+      else if (a === 'pc-setup') { if (host.pcSetup) host.pcSetup(); }
       else if (a === 'save-jpg') saveJpg();
       else if (a === 'save-zip') saveZip('jpg');
       else if (a === 'save-zippdf') saveZip('pdf');

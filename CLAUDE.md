@@ -13,3 +13,11 @@
 
 - ĐT 2.8 (30/11/2026): Scan › «Gửi PDF / ảnh gốc về máy tính» → Google Drive cá nhân (thư mục `KhoLanh_Scan`). `www/scan-drive.js` (`KLScanDrive`): ghép bằng mã QR `KLSCAN1:` hiện trên PC (Scan › Nhận từ điện thoại › Hiện mã ghép; chứa Client OAuth + refresh token + mã thư mục — chỉ lưu localStorage, KHÔNG qua Sheet), đổi refresh → access token bằng fetch, tải lên multipart REST. Phải dùng CHUNG Client OAuth với PC (quyền drive.file chỉ thấy file của cùng Client). `scan-ui.js` thêm host.sendPc / pcPaired / pcSetup (hộp ghép ở `scan-phone.js`). App PC: repo kholanh-csharp 1.224 (`ScanNhanService`).
 - ĐT 2.9 (30/11/2026): sửa Scan không vuốt lên xuống được sau khi chụp — `.sc-scroll` (khung ảnh xem trước, phủ ~62% màn hình) có `overscroll-behavior: contain` chặn cuộn trang khi chạm vào ảnh; nay chỉ `contain` khi đã phóng to (`.is-zoom`), chưa phóng to thì vuốt dọc cuộn cả trang. Chưa thử trên máy thật.
+- ĐT 3.0 (03/12/2026, theo mẫu người dùng duyệt «Mẫu app điện thoại 3.0»): Tổng quan chỉ còn Tìm nhanh + Lịch xuất + Phiếu (bỏ thẻ kho) ·
+  Tồn kho chỉ 2 kho `STOCK_KHO` (Tồn vị trí An An · Vị trí Bột) bằng 2 nút `#khoSeg` (`renderKhoSeg`), 1 ô tìm + dòng «Hiểu là» (`smartHintHtml`);
+  NXT Bột/Sốt bỏ khỏi điện thoại, Tồn kho An An / Tồn kho gửi chỉ ở Báo cáo (`selectKho` m01/m02 → Báo cáo) — số liệu vẫn tải cho Tìm nhanh ·
+  Báo cáo chia 2 kho (`bcKho`): thẻ tổng tồn (`bcTotal`, chuyển từ Tổng quan), An An = Phân loại + file Excel, Kho gửi = tra mã thông minh + bảng theo Size (`bcGuiTable`) + file ·
+  Tra cứu 3 tab (Lô đã kiểm · Tôm NK · Quy định) + nút «Kiểm tra kết quả theo chỉ tiêu…» (`#ksCheckBtn`) ·
+  Cài đặt = trang đầy đủ (`.sheet.is-page`), mở từ nút chữ cái tài khoản góc phải (`paintAvatar`), có Đăng xuất ·
+  Xem lại phiếu: tiến trình Đã soạn / Đã gửi / PC nhận (`phieuStepsHtml`), «Tổng theo size» (`phieuSizeHtml` / `cartSizeHtml`, Vị trí Bột theo mã), «Tạo phiếu giống» cho phiếu đã nhận (`copyPhieu`).
+  Chụp thử: Playwright + giả lập Web App (route script.google.com) — ảnh `docs/anh/30-*.png`.

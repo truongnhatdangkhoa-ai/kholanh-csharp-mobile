@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="Kho Lạnh">
   <title>Kho Lạnh An An</title>
 <link rel="stylesheet" href="fonts.css?v=1.18-20261030"><!-- font trong máy (offline) -->
-  <link rel="stylesheet" href="app.css?v=2.2-20261126">
+  <link rel="stylesheet" href="app.css?v=3.0-20261203">
   <link rel="stylesheet" href="kl-progress.css?v=1.18-20261030"><!-- ĐT 1.17: popup tiến trình chờ (dùng chung với PC) -->
   <link rel="stylesheet" href="c3d-phone.css?v=1.18-20261030">
   <link rel="stylesheet" href="scan.css?v=1.19-20261130"><!-- ĐT 0.5: Scan tài liệu (dùng chung với PC) -->
@@ -33,9 +33,7 @@
         <button class="icon-btn" id="refreshBtn" type="button" aria-label="Tải lại số liệu">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
         </button>
-        <button class="icon-btn" id="settingsBtn" type="button" aria-label="Cài đặt">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-        </button>
+        <button class="avatar-btn" id="settingsBtn" type="button" aria-label="Cài đặt và tài khoản"><span id="avatarTxt">⚙</span></button>
       </div>
     </div>
     <div class="freshness" id="freshness" role="status"></div>
@@ -82,7 +80,9 @@
 
     <!-- KHO: xem tồn + xuất trong CÙNG 1 màn (thay cho 2 tab Xuất kho / Tồn kho cũ) -->
     <section class="view" id="view-xuat" data-view="xuat" hidden>
-      <button type="button" class="kho-picker" id="khoPicker" aria-label="Đổi kho">
+      <!-- ĐT 3.0: 2 nút chuyển kho (renderKhoSeg) — nút "Chọn kho" cũ giữ ẩn -->
+      <div class="segmented two kho-seg" id="khoSeg" role="tablist" aria-label="Chọn kho"></div>
+      <button type="button" class="kho-picker" id="khoPicker" aria-label="Đổi kho" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg>
         <span class="kp-text"><b id="khoPickerName">Tồn kho gửi</b><small id="khoPickerSub">Module 02 · đổi kho</small></span>
         <svg class="kp-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
@@ -90,13 +90,14 @@
       <div class="search-row">
         <div class="search-flex">
           <input type="search" class="search" id="xuatSearch" placeholder="Tìm giá trị 1" autocomplete="off" aria-label="Tìm kiếm — giá trị 1">
-          <input type="search" class="search" id="xuatSearch2" placeholder="Và giá trị 2 (vd BTP 50)" autocomplete="off" aria-label="Tìm kiếm — giá trị 2 (hiện dòng khớp CẢ ô 1 VÀ ô 2)">
+          <input type="search" class="search" id="xuatSearch2" hidden placeholder="Và giá trị 2 (vd BTP 50)" autocomplete="off" aria-label="Tìm kiếm — giá trị 2 (hiện dòng khớp CẢ ô 1 VÀ ô 2)">
           <button type="button" class="filter-btn" id="xuatFilterBtn" aria-label="Lọc theo nhiều cột">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></svg>
             <span class="filter-badge" id="xuatFilterBadge" hidden>0</span>
           </button>
         </div>
         <div class="filter-chips" id="xuatFilterChips"></div>
+        <div id="xuatHint"></div>
       </div>
       <div class="opt-row">
         <label class="toggle">
@@ -156,7 +157,6 @@
     <section class="view" id="view-baocao" data-view="baocao" hidden>
       <div class="ks-top">
         <h2 class="ks-title">Báo cáo</h2>
-        <p class="bc-lead">Phân loại: tổng NET từng loại và từng Size. Báo cáo Excel: file giống hệt nút "Xuất Excel" trên PC (Lưu / Gửi sẽ hỏi ngày báo cáo).</p>
       </div>
       <div id="bcBody"></div>
     </section>
@@ -166,15 +166,15 @@
     <section class="view" id="view-m8" data-view="m8" hidden>
       <div class="ks-top">
         <h2 class="ks-title">Tra cứu kháng sinh</h2>
-        <div class="segmented four" id="m8KsSeg" role="tablist">
+        <div class="segmented three" id="m8KsSeg" role="tablist">
           <!-- bản 1.8: Lô đã kiểm đứng đầu (mặc định), Quy định đứng cuối -->
           <button type="button" class="seg is-on" data-ks="history">Lô đã kiểm</button>
-          <button type="button" class="seg" data-ks="lookup">Kiểm tra</button>
           <button type="button" class="seg" data-ks="nk">Tôm NK</button>
           <button type="button" class="seg" data-ks="rules">Quy định</button>
         </div>
       </div>
       <div id="m8Body"></div>
+      <button type="button" class="btn btn-outline ks-check-btn" id="ksCheckBtn">Kiểm tra kết quả theo chỉ tiêu…</button>
     </section>
 
     <!-- XẾP CONT 3D (bản 4.13): bản rút gọn của module PC "Container Loading 3D" — c3d-phone.js (thư viện 3D nạp lần đầu mở tab) -->
@@ -262,6 +262,6 @@
   <script src="qr-phone.js?v=1.18-20261030"></script><!-- Tạo mã QR (ĐT 0.17) -->
   <script src="scan-phone.js?v=1.19-20261130"></script><!-- Scan tài liệu: phần nối nhỏ; lõi + giao diện nạp khi mở tab --><!-- Xếp cont 3D: chỉ là phần giao diện nhỏ; three.js nạp khi mở tab -->
   <script src="kl-quet-core.js?v=1.30"></script><script src="kl-quet.js?v=1.30"></script><!-- ĐT 1.30: quét mã QR / mã vạch thông minh (ô tìm kiếm Tổng quan + công cụ Mã QR) -->
-  <script src="app.js?v=2.7-20261128"></script>
+  <script src="app.js?v=3.0-20261203"></script>
 </body>
 </html>

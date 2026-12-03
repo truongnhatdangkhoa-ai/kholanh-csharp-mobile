@@ -25,7 +25,7 @@
   // Tăng mỗi lần sửa app.js — hiện ở cuối Cài đặt để kiểm tra điện thoại đang chạy đúng bản chưa.
   // ĐÁNH SỐ LẠI TỪ 1.1 (30/09/2026, trước đó 3.x) — tăng mỗi lần phát hành; nhớ đổi cả ?v= trong index.html
   // và "version" trong package.json (GitHub Actions lấy số đó làm versionName của APK).
-  const APP_VERSION = '2.9 (30/11/2026)';
+  const APP_VERSION = '3.0 (03/12/2026)';
   const PAGE = 50;
 
   // Tên cột — PHẢI khớp tab TonKho_M02 (M2_PUSH_COLUMNS trong main.js của app PC).
@@ -94,7 +94,11 @@
   // SOURCES = kho đang dùng được = bỏ kho ẩn + bỏ kho token không có quyền (applyPerms() tính lại khi biết quyền).
   let SOURCES = ALL_SOURCES.filter((k) => !HIDDEN_SOURCES.includes(k));
   // PC 3.04 / ĐT 1.20: KHO MẶC ĐỊNH = "Tồn vị trí An An" (vitri); không có quyền kho đó thì lấy kho đầu tiên được cấp. Đã BỎ mục "Tổng — tất cả kho" khỏi danh sách chọn kho.
-  function defaultKho() { return SOURCES.includes('vitri') ? 'vitri' : (SOURCES[0] || 'm02'); }
+  // ĐT 3.0: tab Tồn kho chỉ còn 2 kho (Tồn vị trí An An · Vị trí Bột); Tồn kho An An / Tồn kho gửi xem ở tab Báo cáo,
+  // NXT Bột/Sốt bỏ khỏi điện thoại (số liệu các kho này vẫn tải để Tìm nhanh / Báo cáo dùng, phiếu cũ vẫn xem được).
+  const STOCK_KHO = ['vitri', 'vitribot'];
+  const stockKhos = () => STOCK_KHO.filter((k) => SOURCES.includes(k));
+  function defaultKho() { const s2 = stockKhos(); return s2[0] || SOURCES[0] || 'vitri'; }
   // Bố cục mới: các kho trong 1 tab "Kho". place = cột giữa của dòng hàng (Mã · <place> · SL).
   const KHO = {
     m02: { name: 'Tồn kho gửi', mod: 'Module 02', desc: 'theo lô', place: 'Lô', placeOf: (it) => it.soLo },
@@ -263,7 +267,7 @@
       if (state.lots[k]) state.lots[k] = [];
       if (state.tonRows[k]) state.tonRows[k] = [];
     });
-    if (state.xuatSrc === 'tong' || !SOURCES.includes(state.xuatSrc)) state.xuatSrc = defaultKho();
+    if (state.xuatSrc === 'tong' || !SOURCES.includes(state.xuatSrc) || (stockKhos().length && !STOCK_KHO.includes(state.xuatSrc))) state.xuatSrc = defaultKho();
     // Phiếu đang soạn thuộc kho không còn quyền / token chỉ xem → bỏ (không gửi được nữa).
     if (state.cart && state.cart.items.length && (!canCreate() || !SOURCES.includes(SRC_OF[state.cart.module]))) { state.cart = null; localStorage.removeItem(LS_CART); }
     const myName = state.me && !state.me.admin ? (state.me.hienThi || state.me.ten) : '';
@@ -277,13 +281,14 @@
     // "Tra cứu kháng sinh") thì bỏ Trang chủ / Kho / Phiếu — các trang đó chẳng có gì để xem.
     document.querySelectorAll('.tab').forEach((b) => { b.hidden = !tabOk(b.dataset.tab); });
     if (!tabOk(state.tab)) { state.tab = firstTab(); showTabUi(); }
+    paintAvatar();
   }
   // Tab nào được dùng với quyền hiện tại. Không có tab nào dùng được (chưa cấp quyền gì) → vẫn cho Trang chủ.
   function tabOk(t) {
     const hasKho = SOURCES.length > 0;
     // Trang chủ còn là nơi xem lịch xuất nhập hôm nay (bản 3.0) → tài khoản chỉ có quyền LX vẫn có Trang chủ.
     if (t === 'home') return hasKho || canLx() || !(canView('m08') || REPORT_SRCS.some(canReport) || canC3d() || canScan());
-    if (t === 'xuat') return hasKho || !(canView('m08') || REPORT_SRCS.some(canReport) || canLx() || canC3d() || canScan() || canQr());
+    if (t === 'xuat') return stockKhos().length > 0 || !(canView('m08') || REPORT_SRCS.some(canReport) || canLx() || canC3d() || canScan() || canQr());
     if (t === 'phieu') return hasKho && canCreate();
     if (t === 'baocao') return REPORT_SRCS.some(canReport);
     if (t === 'm8') return canView('m08');
@@ -536,6 +541,24 @@
       return (l) => !!l.sizeTag && tagOf(l).startsWith(all);              // không có → khớp phần đầu
     }
     return plain;
+  }
+  // ĐT 3.0: dòng "Hiểu là" dưới ô tìm — cho thấy app hiểu từ khóa thế nào (nhóm + size đúng, các chữ còn lại).
+  function smartHintHtml(qs, lots) {
+    if (!qs.length) return '';
+    const tagOf = (l) => cmp(norm(l.sizeTag).trim());
+    const tags = new Set(), prefixes = new Set();
+    (lots || []).forEach((l) => { if (!l.sizeTag) return; const t = tagOf(l); tags.add(t); const m = /^[a-z]+/.exec(t); if (m) prefixes.add(m[0]); });
+    const chip = (t) => `<span class="sh-chip">${esc(t)}</span>`;
+    const up = (w) => w.toUpperCase();
+    for (let k = qs.length - 1; k >= 1; k--) {
+      const tag = qs.slice(0, k).join('');
+      if (!tags.has(tag)) continue;
+      const g = /^[a-z]+/.exec(tag)[0], sz = tag.slice(g.length);
+      return `<div class="smart-hint"><span>Hiểu là:</span>${chip('Nhóm ' + up(g))}${chip('Size ' + sz + ' (đúng size)')}${qs.slice(k).map((w) => chip('có «' + w + '»')).join('')}</div>`;
+    }
+    const all = qs.join(''), m = /^([a-z]+)(\d.*)$/.exec(all);
+    if (m && prefixes.has(m[1])) return `<div class="smart-hint"><span>Hiểu là:</span>${chip('Nhóm ' + up(m[1]))}${chip('Size ' + m[2] + (qs.trail ? ' (đúng size)' : '…'))}</div>`;
+    return `<div class="smart-hint"><span>Hiểu là:</span>${qs.map((w) => chip('có «' + w + '»')).join('')}</div>`;
   }
   // Tab Kho có 2 ô tìm song song: mỗi ô vẫn tìm như cũ (các từ trong 1 ô = VÀ, nhãn Size, bỏ qua khoảng
   // trắng); 2 ô kết hợp theo VÀ → gõ "H.09" ở ô 1, "BTP 50" ở ô 2 = dòng ở vị trí H.09 CÓ size BTP 50.
@@ -851,7 +874,7 @@
   function updateTotalBar(info) {
     const bar = $('totalBar');
     if (!bar) return;
-    if (!info) { bar.hidden = true; document.body.classList.remove('has-totalbar'); return; }
+    if (!info || state.tab !== 'xuat') { bar.hidden = true; document.body.classList.remove('has-totalbar'); return; } // ĐT 3.0: chỉ tab Tồn kho
     $('totalBarLabel').innerHTML = `${info.filtered ? 'Tổng khớp tìm kiếm' : 'Tổng tất cả'} <small>${fmt(info.count)} dòng</small>`;
     $('totalBarValue').innerHTML = `${esc(fmt(info.sum))}${info.unit ? ` <small>${esc(info.unit)}</small>` : ''}`;
     bar.hidden = false;
@@ -1192,13 +1215,14 @@
     const src = state.xuatSrc;
     if ($('xuatMulti')) $('xuatMulti').hidden = !canCreate() || src === 'tong';
     if (src === 'tong') { renderTong(); return; }
+    renderKhoSeg();
     $('khoPickerName').textContent = KHO[src].name;
     $('khoPickerSub').textContent = KHO[src].mod + ' · ' + KHO[src].desc + ' · đổi kho';
     $('xuatHeadPlace').textContent = KHO[src].place;
     // 2 ô tìm song song (ô 1 HOẶC ô 2) — gợi ý ngắn vì mỗi ô chỉ còn nửa bề ngang; gợi ý đầy đủ để ở title.
     $('xuatSearch').title = { m01: 'Tìm mã hàng, tên, hợp đồng, size', vitri: 'Tìm vị trí, mã hàng, tên, lô', vitribot: 'Tìm vị trí, mã hàng, NSX, HSD, ghi chú',
       m03: 'Tìm loại hàng, mã hàng, LSX, vị trí' }[src] || 'Tìm mã hàng, tên, lô, size, phiếu nhập';
-    $('xuatSearch').placeholder = src === 'vitri' || src === 'vitribot' ? 'Vị trí / mã…' : 'Tìm giá trị 1';
+    $('xuatSearch').placeholder = src === 'vitribot' ? 'Gõ nhanh: mã bột, vị trí, NSX…' : 'Gõ nhanh: BTP 50, NL 90 mks, vị trí…';
     const lots = state.lots[src];
     if (!SOURCES.length) {
       list.innerHTML = ''; $('xuatMore').hidden = true; $('xuatHead').hidden = true; updateTotalBar(null);
@@ -1228,6 +1252,7 @@
     const rows = sortLots(src, lots.filter((l) => (!onlyAvail || l.con > 0 || l.daXuat > 0) && hsdQuickOk(src, l) && khoOk(src, l) && lotHit(l)
       && cf.every(([k, set]) => set.has(norm(xuatFieldValue(l, k))))));
     renderHsdQuick(src, lots, onlyAvail);
+    { const sh = $('xuatHint'); if (sh) sh.innerHTML = smartHintHtml(q, lots) + (q.length && rows.length ? '' : ''); }
     placeKhoPick(src, lots, onlyAvail);
     paintSortHead();
     renderFilterUi('xuat');
@@ -1731,6 +1756,7 @@
 
   function renderM8() {
     document.querySelectorAll('#m8KsSeg .seg').forEach((b) => b.classList.toggle('is-on', b.dataset.ks === M8.ks));
+    { const kb = $('ksCheckBtn'); if (kb) { kb.textContent = M8.ks === 'lookup' ? '‹ Quay lại Lô đã kiểm' : 'Kiểm tra kết quả theo chỉ tiêu…'; kb.classList.toggle('is-on', M8.ks === 'lookup'); } }
     const body = $('m8Body');
     const D = ksData();
     const src = M8.fromPc ? '' : `<p class="ks-note">Đang dùng bảng quy định mặc định (${fmt(D.rules.length)} trường hợp). Quy định thêm/sửa trên PC sẽ hiện ở đây sau khi PC đồng bộ “Tổng hợp (M08)”.</p>`;
@@ -2189,6 +2215,7 @@
         <div class="dc-top"><div><b>${c.editOf ? 'Đang sửa phiếu ' + esc(c.editOf.maPhieu) : 'Phiếu đang soạn'}</b><div class="lead" style="margin:2px 0 0">${esc(SRC_LABEL[c.module] || '')} · lưu trên máy, chưa gửi</div></div>
           <div style="text-align:right"><div class="qty-num" style="font-size: calc(22px * var(--fs, 1))">${fmt(tong)}</div><div class="qty-unit">${fmt(c.items.length)} dòng</div>${kgText(cartKg(c)) ? `<div class="qty-kg">${esc(kgText(cartKg(c)))}</div>` : ''}</div></div>
         <div class="dc-lines">${c.items.slice(0, 6).map((it) => `<div><span>${esc(noTpc(it.maHang || it.title))}${it.viTri ? ' · ' + esc(shortPlace(it.viTri)) : ''}</span><b>${fmt(num(it.qty))}</b></div>`).join('')}${c.items.length > 6 ? `<div><span>… và ${fmt(c.items.length - 6)} dòng nữa</span></div>` : ''}</div>
+        ${cartSizeHtml(c)}
         <div class="dc-actions"><button type="button" class="btn btn-ghost" data-draft="kho">+ Thêm hàng</button><button type="button" class="btn btn-primary" data-draft="open">Xem &amp; gửi</button></div>
       </div>`;
       return;
@@ -2248,8 +2275,9 @@
           </div>
           <div class="qty"><div class="qty-num">${fmt(tong)}</div><div class="qty-unit">${modOf(String(p.module || '').trim()) === 'M02' ? 'kiện' : 'SL'} · ${fmt((p.items || []).length)} dòng</div>${kgText(phieuKg(p)) ? `<div class="qty-kg">${esc(kgText(phieuKg(p)))}</div>` : ''}</div>
         </button>
-        ${open ? `<dl class="details">
+        ${open ? `${phieuStepsHtml(p, st)}${phieuSizeHtml(p)}<dl class="details">
           ${p.ghiChu ? `<dt>Ghi chú</dt><dd>${esc(p.ghiChu)}</dd>` : ''}
+          ${st.cls === 'done' && !isPc(p) && STOCK_KHO.includes(SRC_OF[modOf(String(p.module || '').trim())]) && canCreate() ? `<dt></dt><dd><button type="button" class="btn btn-ghost" data-copy="${esc(p.id)}" style="min-height:44px;font-size: calc(15px * var(--fs, 1));margin:4px 0">Tạo phiếu giống</button></dd>` : ''}
           <dt></dt><dd><button type="button" class="btn btn-ghost" data-export="${esc(p.id)}" style="min-height:44px;font-size: calc(15px * var(--fs, 1));margin:4px 0">📄 Xuất file (PDF / Excel / Ảnh)</button></dd>
           ${isPc(p)
             ? `<dt></dt><dd style="color:var(--muted);font-size: calc(13.5px * var(--fs, 1))">Phiếu do PC tạo — điện thoại chỉ xem và xuất file. Sửa / hủy phiếu: làm trên PC (${esc(SRC_DEST[modOf(String(p.module || '').trim())] || 'module tương ứng')}).</dd>`
@@ -2268,6 +2296,74 @@
     }).join('');
   }
 
+  // ---- ĐT 3.0: xem lại phiếu — tiến trình + "Tổng theo size" (Vị trí Bột: theo mã) + Tạo phiếu giống ----
+  // lines: [{ key, qty, kg }] → bảng Size · Dòng · SL · Kg (kg trống khi không tính được).
+  function sizeTableHtml(lines, unit, byMa) {
+    const gm = new Map();
+    lines.forEach((l) => { const g = gm.get(l.key) || { key: l.key, n: 0, qty: 0, kg: 0, miss: 0 }; g.n++; g.qty += l.qty; if (l.kg > 0) g.kg += l.kg; else if (l.qty > 0) g.miss++; gm.set(l.key, g); });
+    const rows = Array.from(gm.values()).sort((a, b) => a.key.localeCompare(b.key, 'vi', { numeric: true }));
+    if (!rows.length) return '';
+    const anyKg = rows.some((g) => g.kg > 0);
+    const T = rows.reduce((a, g) => ({ n: a.n + g.n, qty: a.qty + g.qty, kg: a.kg + g.kg }), { n: 0, qty: 0, kg: 0 });
+    const kgCell = (g) => (anyKg ? `<span>${g.kg > 0 ? (g.miss ? '≥ ' : '') + esc(fmtKg(g.kg)) : '—'}</span>` : '');
+    return `<div class="sz-block"><h4>${byMa ? 'Tổng theo mã' : 'Tổng theo size'}</h4><div class="sz-table${anyKg ? '' : ' no-kg'}">
+      <div class="sz-h"><span>${byMa ? 'Mã hàng' : 'Size'}</span><span>Dòng</span><span>${esc(unit || 'SL')}</span>${anyKg ? '<span>Kg</span>' : ''}</div>
+      ${rows.map((g) => `<div class="sz-r"><span>${esc(g.key)}</span><span>${fmt(g.n)}</span><span>${fmt(Math.round(g.qty * 100) / 100)}</span>${kgCell(g)}</div>`).join('')}
+      ${rows.length > 1 ? `<div class="sz-r sz-t"><span>Tổng</span><span>${fmt(T.n)}</span><span>${fmt(Math.round(T.qty * 100) / 100)}</span>${anyKg ? `<span>${esc(fmtKg(T.kg))}</span>` : ''}</div>` : ''}
+    </div></div>`;
+  }
+  function sizeKeyOf(mod, it) {
+    if (mod === 'M01VTB') return noTpc(it.maHang || it.tenHang) || '(không mã)';
+    const stored = String(it.size || '').trim();
+    if (/^[A-Za-zÀ-ỹĐđ]+\s*\d/.test(stored)) return stored;
+    const codes = String(it.maHang || '').split(/\s*,\s*/).map(noTpc).filter(Boolean);
+    const lbl = sizeTagger()(codes[0] || '', it.tenHang || '');
+    return lbl || stored || (codes[0] || '(không size)');
+  }
+  function phieuSizeHtml(p) {
+    const mod = modOf(String(p.module || '').trim());
+    if (mod === 'M01VT') return sizeTableHtml(sortVt(p.items || []).map((it) => { const L = vtLineInfo(p, it); return { key: L.label || L.code, qty: L.qty, kg: L.net }; }), 'SL', false);
+    const snap = new Map(((sentDocs[p.id] && sentDocs[p.id].items) || []).map((x) => [x.key, x]));
+    const byKey = new Map((state.lots[SRC_OF[mod]] || []).map((l) => [l.key, l]));
+    return sizeTableHtml((p.items || []).map((it) => {
+      const key = mod === 'M02' ? matchKey(it.maHang, it.soLo, it.size, it.phieuNhap) : (LOT_PREFIX[mod] || '') + String(it.itemKey || '').trim();
+      const sn = snap.get(key), lot = byKey.get(key);
+      let per = sn ? kgPerOf(mod, sn) : 0; if (!(per > 0) && lot) per = kgPerOf(mod, lot.item);
+      const qty = num(it.soLuongXuat);
+      return { key: sizeKeyOf(mod, it), qty, kg: per > 0 ? qty * per : 0 };
+    }), mod === 'M02' ? 'Kiện' : 'SL', mod === 'M01VTB');
+  }
+  function cartSizeHtml(c) {
+    if (!c || !c.items || !c.items.length) return '';
+    return sizeTableHtml(c.items.map((it) => { const qty = num(it.qty), per = kgPerOf(c.module, it); return { key: sizeKeyOf(c.module, it), qty, kg: per > 0 ? qty * per : 0 }; }), c.module === 'M02' ? 'Kiện' : 'SL', c.module === 'M01VTB');
+  }
+  function phieuStepsHtml(p, st) {
+    if (isPc(p) || isHuy(p) || st.cls === 'err') return '';
+    const done = st.cls === 'done', t = (v) => { const d = new Date(v); return isNaN(d) ? '' : String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    const step = (on, name, sub) => `<li class="${on ? 'on' : ''}${on && done ? ' ok' : ''}"><i></i><b>${name}</b><small>${esc(sub)}</small></li>`;
+    return `<ol class="px-steps">${step(true, 'Đã soạn', t(p.ngayTao))}${step(true, 'Đã gửi', t(p.ngayTao))}${step(done, 'PC nhận', done ? t(p.xuLyLuc) || 'đã nhận' : 'đang chờ')}</ol>`
+      + (done ? '' : '<div class="px-wait">Máy tính chưa nhận phiếu. Bạn còn sửa hoặc xóa được.</div>');
+  }
+  function copyPhieu(id) {
+    const p = findPhieu(id); if (!p) return;
+    const module = modOf(String(p.module || '').trim()), srcKey = SRC_OF[module];
+    if (!STOCK_KHO.includes(srcKey) || !SOURCES.includes(srcKey)) { toast('Chỉ tạo phiếu giống cho phiếu Tồn vị trí An An / Vị trí Bột.', true); return; }
+    if (state.cart && state.cart.items.length && !confirm('Đang soạn một phiếu khác. Bỏ phiếu đó để tạo phiếu giống phiếu ' + p.maPhieu + '?')) return;
+    const byKey = new Map((state.lots[srcKey] || []).map((l) => [l.key, l]));
+    let miss = 0;
+    const items = [];
+    (p.items || []).forEach((it) => {
+      const key = LOT_PREFIX[module] + String(it.itemKey || '').trim(), lot = byKey.get(key);
+      const q = Math.min(num(it.soLuongXuat), lot ? Math.max(lot.con, 0) : 0);
+      if (!lot || !(q > 0)) { miss++; return; }
+      items.push(Object.assign({ key, title: lot.title, subs: lot.subs, unit: lot.unit }, lot.item, { qty: q }));
+    });
+    if (!items.length) { toast('Các dòng của phiếu này đã hết tồn — không tạo được phiếu giống.', true); return; }
+    state.cart = { id: newId(), module, ghiChu: String(p.ghiChu || ''), items };
+    saveCart(); buildLots();
+    state.xuatSrc = srcKey; save('klanan.xuatSrc', srcKey);
+    switchTab('xuat'); openCartSheet(miss ? { ok: true, text: `Đã chép ${items.length} dòng · bỏ ${miss} dòng hết tồn (số lượng lấy theo tồn còn lại).` } : undefined);
+  }
   // ------------------------------------------------------------------ thanh phiếu đang soạn
   function renderCartBar() {
     const bar = $('cartBar');
@@ -2297,6 +2393,7 @@
   // ------------------------------------------------------------------ bảng trượt
   let sheetOnClose = null;
   function openSheet(html, onClose) {
+    $('sheet').classList.remove('is-page');
     $('sheetBody').onclick = null;
     $('sheetBody').onchange = null;
     $('sheetBody').oninput = null;
@@ -2308,6 +2405,7 @@
     if (first) setTimeout(() => first.focus(), 60);
   }
   function closeSheet() {
+    $('sheet').classList.remove('is-page');
     $('scrim').hidden = true;
     $('sheet').hidden = true;
     $('sheetBody').innerHTML = '';
@@ -2451,8 +2549,20 @@
       selectKho(b.dataset.kho);
     };
   }
+  // ĐT 3.0: 2 nút chuyển kho (Tồn vị trí An An · Vị trí Bột) thay nút "Chọn kho"; số = dòng đang chờ PC.
+  function renderKhoSeg() {
+    const box = $('khoSeg'); if (!box) return;
+    const ks = stockKhos();
+    box.hidden = ks.length < 2;
+    box.style.gridTemplateColumns = `repeat(${Math.max(ks.length, 1)}, minmax(0, 1fr))`;
+    box.innerHTML = ks.map((k) => { const n = (state.lots[k] || []).filter((l) => l.cho > 0).length;
+      return `<button type="button" role="tab" class="seg${k === state.xuatSrc ? ' is-on' : ''}" aria-selected="${k === state.xuatSrc}" data-kseg="${k}">${esc(KHO[k].name)}${n ? ` <b class="seg-n">${fmt(n)}</b>` : ''}</button>`; }).join('');
+  }
   function selectKho(k) {
     if (k !== 'tong' && !SOURCES.includes(k)) return;
+    // Tồn kho An An / Tồn kho gửi không còn ở tab Tồn kho → mở Báo cáo đúng kho
+    if ((k === 'm01' || k === 'm02') && !STOCK_KHO.includes(k)) { if (canReport(k)) { bcKho = k; switchTab('baocao'); } return; }
+    if (k === 'm03') return;
     if (state.multi && state.multi.on && k !== state.xuatSrc) setMulti(false, true); // đổi kho → bỏ các dòng đã chọn
     state.xuatSrc = k;
     save('klanan.xuatSrc', k);
@@ -2545,10 +2655,12 @@
     renderHomeLx();
     const hasKho = SOURCES.length > 0;
     $('homeSearchRow').hidden = false; // ĐT 2.6: tìm nhanh toàn app — luôn hiện (kể cả khi chỉ có quyền Lịch xuất / Tra cứu)
-    $('homeKhoTitle').hidden = !hasKho;
+    $('homeKhoTitle').hidden = true; // ĐT 3.0: bỏ thẻ kho ở Tổng quan — tổng tồn An An / kho gửi xem ở Báo cáo
+    $('homeKho').hidden = true;
+    void hasKho;
     $('homePhieuWrap').hidden = !tabOk('phieu'); // Phiếu nằm cuối Tổng quan (chỉ khi có kho + quyền tạo phiếu)
     if (tabOk('phieu')) renderPhieu();
-    $('homeKho').innerHTML = SOURCES.map((k) => {
+    if (false) $('homeKho').innerHTML = SOURCES.map((k) => {
       const m = khoSummary(k);
       return `<button type="button" class="kho-tile${m.loaded ? '' : ' is-empty'}" data-kho="${k}">
         <span class="kt-top"><b>${esc(KHO[k].name)}</b><small>${esc(KHO[k].mod.replace('Module ', 'M'))}</small></span>
@@ -2758,6 +2870,7 @@
       ${message ? `<div class="notice ${message.ok ? 'ok' : 'err'}">${esc(message.text)}</div>` : ''}
       <ul class="cart-items">${itemsHtml}</ul>
       <div class="cart-total"><span>Tổng</span><span>${state.cart.module === 'M03' ? fmtKg(tong) + ' kg' : fmt(tong)}${kgText(cartKg(state.cart)) ? `<small class="qty-kg" style="display:block;text-align:right">${esc(kgText(cartKg(state.cart)))}</small>` : ''}</span></div>
+      ${cartSizeHtml(state.cart)}
       ${lsxField}
       ${tenNgayFields}
       <label class="field"><span>Ghi chú (không bắt buộc)</span>
@@ -3317,6 +3430,7 @@
   // ---- PHÂN LOẠI (ĐT 1.12) — dữ liệu PC dựng sẵn (PC 1.56), đi chung đường với file báo cáo (tab BaoCao_M01 / BaoCao_M02, file key 'phanloai') ----
   // 3 màn: ① danh sách loại (tổng NET) · ② một loại: tổng + từng Size (bấm Size mở mã hàng) · ③ Thành Phẩm Chính: lọc "Sắp hết" theo ngưỡng PC.
   let bcMode = 'pl';
+  let bcKho = '', bcQ = ''; // ĐT 3.0: Báo cáo chia theo kho (Tồn kho An An / Tồn kho gửi) · ô tra mã kho gửi
   const pl = { src: '', loai: '', q: '', sort: 'size', low: false, open: {}, view: 'size', cell: '' }; // view: 'size' | 'cross' (bảng chéo Size × Đặc tính)
   const plCache = {};
   const plFmt = (n) => Number(n || 0).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -3409,15 +3523,70 @@
     }
     return h + `<div id="plSizes">${plSizesHtml(k, lo)}</div>`;
   }
+  // ĐT 3.0: Báo cáo = 2 kho (Tồn kho An An · Tồn kho gửi). Mỗi kho: thẻ tổng tồn (chuyển từ Tổng quan) →
+  // An An: Phân loại (NET kg) · Kho gửi: tra mã + bảng theo Size → file Excel PC dựng sẵn (Lưu / Gửi).
+  function bcTotal(k) {
+    const loaded = !!(state[k] && state[k].data);
+    const lots = state.lots[k] || [];
+    let kg = loaded ? (khoTotalKg(k) || {}).kg : null, date = loaded ? dataDateIn(state[k].data.meta, k) : '';
+    const pd = plData(k);
+    if (!(kg > 0) && pd) { kg = pd.loai.reduce((a, c) => a + num(c.net), 0); date = date || pd._date || ''; }
+    if (!(kg > 0) && !loaded) return '';
+    const kien = lots.reduce((a, l) => a + Math.max(l.con, 0), 0);
+    const ma = new Set(lots.map((l) => String((l.item || {}).maHang || '').trim()).filter(Boolean)).size;
+    return `<section class="bc-total">
+      <div class="bct-top"><span>Tổng tồn${date ? ' · số liệu ngày ' + esc(shortDate(date)) : ''}</span>${date ? ageBadge(date) : ''}</div>
+      <div class="bct-num"><b>${esc(fmtKg(kg || 0))}</b><span>kg</span></div>
+      ${loaded ? `<div class="bct-sub"><span><b>${fmt(Math.round(kien))}</b> kiện</span><span><b>${fmt(lots.length)}</b> dòng</span>${ma ? `<span><b>${fmt(ma)}</b> mã</span>` : ''}${lots.some((l) => l.cho > 0) ? `<span class="pill wait">${fmt(lots.filter((l) => l.cho > 0).length)} dòng chờ PC</span>` : ''}</div>` : ''}
+    </section>`;
+  }
+  // Kho gửi: tổng theo Size của các dòng khớp ô tra (tìm thông minh: "HLSO 16/20", "NL 90 mks"…).
+  function bcGuiTable() {
+    const lots = state.lots.m02 || [];
+    if (!(state.m02 && state.m02.data)) return '<p class="bc-note">Chưa có số liệu tồn kho gửi trên máy — bấm tải lại ở góc trên.</p>';
+    const qs = norm(bcQ).trim().split(/\s+/).filter(Boolean); qs.trail = /\s$/.test(bcQ);
+    const hit = makeLotMatch(qs, lots);
+    const gm = new Map(); let tk = 0, tg = 0, n = 0;
+    lots.forEach((l) => {
+      if (!hit(l)) return;
+      const it = l.item || {}, key = l.sizeTag || noTpc(it.size) || '(không size)';
+      const g = gm.get(key) || { key, kien: 0, kg: 0, n: 0 };
+      const kgv = num(it.rawKg) - (l.cho > 0 ? l.cho * num(it.kgPer) : 0);
+      g.kien += l.con; g.kg += kgv; g.n++; gm.set(key, g); tk += l.con; tg += kgv; n++;
+    });
+    const rows = Array.from(gm.values()).sort((a, b) => a.key.localeCompare(b.key, 'vi', { numeric: true }));
+    if (!rows.length) return smartHintHtml(qs, lots) + '<p class="bc-note">Không có dòng nào khớp.</p>';
+    const shown = rows.slice(0, 60);
+    return smartHintHtml(qs, lots) + `<div class="sz-table"><div class="sz-h"><span>Phân loại · Size</span><span>Dòng</span><span>Kiện</span><span>Kg</span></div>
+      ${shown.map((g) => `<div class="sz-r"><span>${esc(g.key)}</span><span>${fmt(g.n)}</span><span>${fmt(Math.round(g.kien))}</span><span>${esc(fmtKg(g.kg))}</span></div>`).join('')}
+      ${rows.length > shown.length ? `<div class="sz-r sz-more"><span>… và ${fmt(rows.length - shown.length)} size nữa — gõ để lọc</span></div>` : ''}
+      <div class="sz-r sz-t"><span>Tổng</span><span>${fmt(n)}</span><span>${fmt(Math.round(tk))}</span><span>${esc(fmtKg(tg))}</span></div></div>`;
+  }
   function renderBaoCao() {
     const box = $('bcBody');
     if (!box) return;
     const srcs = REPORT_SRCS.filter(canReport);
     if (!state.cfg.url) { box.innerHTML = emptyHtml('Chưa cài đặt kết nối', 'Mở Cài đặt để nhập đường dẫn Web App.'); return; }
     if (!srcs.length) { box.innerHTML = emptyHtml('Chưa được cấp báo cáo', 'Tài khoản này chưa được chọn báo cáo nào. Liên hệ người quản lý app PC.'); return; }
-    const modeBar = `<div class="pl-seg" role="tablist"><button type="button" role="tab" data-bc-mode="pl" class="${bcMode === 'pl' ? 'on' : ''}" aria-selected="${bcMode === 'pl'}">Phân loại</button><button type="button" role="tab" data-bc-mode="file" class="${bcMode === 'file' ? 'on' : ''}" aria-selected="${bcMode === 'file'}">Báo cáo Excel</button></div>`;
-    if (bcMode === 'pl') { box.innerHTML = modeBar + plHtml(srcs); return; }
-    box.innerHTML = modeBar + srcs.map((k) => {
+    if (!srcs.includes(bcKho)) bcKho = srcs[0];
+    const k = bcKho;
+    if (pl.src !== k) { pl.src = k; pl.loai = ''; pl.q = ''; pl.low = false; }
+    const qEl = $('bcGuiQ'), keepFocus = qEl && document.activeElement === qEl;
+    const seg = srcs.length > 1 ? `<div class="segmented two bc-kseg" role="tablist" aria-label="Chọn kho">${srcs.map((s2) => `<button type="button" role="tab" class="seg${s2 === k ? ' is-on' : ''}" aria-selected="${s2 === k}" data-bc-kho="${s2}">${esc(REPORT_CFG[s2].kho)}</button>`).join('')}</div>` : '';
+    let h = seg + bcTotal(k);
+    const plBlock = `<h3 class="hsec">Phân loại <small>NET kg</small></h3>` + plHtml([k]);
+    if (k === 'm02') {
+      h += `<label class="bc-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="bcGuiQ" placeholder="Gõ nhanh: HLSO 16/20, NL 90 mks, lô…" value="${esc(bcQ)}" autocomplete="off" aria-label="Tra mã trong kho gửi"></label>
+        <div id="bcGuiT">${bcGuiTable()}</div>`;
+      h += `<h3 class="hsec">File Excel</h3>` + bcFilesHtml([k]) + plBlock;
+    } else {
+      h += plBlock + (pl.loai ? '' : `<h3 class="hsec">File Excel</h3>` + bcFilesHtml([k]));
+    }
+    box.innerHTML = h;
+    if (keepFocus) { const i = $('bcGuiQ'); if (i) { i.focus(); const L = i.value.length; try { i.setSelectionRange(L, L); } catch (e) { /* ô search không hỗ trợ */ } } }
+  }
+  function bcFilesHtml(srcs) {
+    return srcs.map((k) => {
       const cfg = REPORT_CFG[k], st = repState[k] || {};
       const meta = (st.data && st.data.meta) || {};
       const all = ((st.data && st.data.files) || []).filter((f) => f.key !== 'phanloai');
@@ -3448,7 +3617,7 @@
             </div>
           </div>`).join('');
       }
-      return `<section class="bc-group"><h3 class="sec-title">${esc(cfg.kho)} <small>${esc(cfg.pc.replace(/ ".*$/, ''))}</small></h3>${body}</section>`;
+      return `<section class="bc-group">${body}</section>`;
     }).join('');
   }
   // Chọn "Ngày báo cáo" (3 ô dd / mm / yyyy + "Hôm nay", giống hộp PC) trong bảng trượt → sửa ngày trong file → Lưu / Gửi.
@@ -3588,10 +3757,24 @@
 
   // ĐT 2.2 (26/11/2026): bỏ "Đăng nhập bằng Google" (người dùng yêu cầu) — chỉ còn tài khoản + mật khẩu.
 
+  // ĐT 3.0: nút góc phải = chữ cái đầu tài khoản (màu theo vai trò) → mở trang Cài đặt.
+  function paintAvatar() {
+    const b = $('settingsBtn'), t = $('avatarTxt'); if (!b || !t) return;
+    const n = state.me ? (state.me.hienThi || state.me.ten) : (state.cfg.user || '');
+    t.textContent = String(n || '').trim().charAt(0).toUpperCase() || '⚙';
+    b.dataset.role = (state.me && (state.me.vaiTro || state.me.quyen)) || '';
+  }
   function openSettings(first) {
     const c = state.cfg;
+    const role = state.me && (state.me.vaiTro || state.me.quyen);
+    const meName = state.me ? (state.me.hienThi || state.me.ten) : (c.user || c.name || '');
+    const meKho = state.me && !state.me.admin ? (state.me.kho || []).map((x) => ({ M01VT: 'Tồn vị trí An An', M01VTB: 'Vị trí Bột', M01: 'Tồn kho An An', M02: 'Tồn kho gửi', BC01: 'Báo cáo', BC02: 'Báo cáo', M08: 'Kháng sinh' }[x] || '')).filter((v, i, a) => v && a.indexOf(v) === i).join(' · ') : '';
     openSheet(`
-      <h2>${first ? 'Kết nối với kho' : 'Cài đặt'}</h2>
+      ${first ? '' : `<div class="st-head"><button type="button" class="st-back" data-close aria-label="Quay lại">‹</button><h2>Cài đặt</h2></div>
+      ${meName ? `<div class="st-acct"><span class="st-av">${esc(String(meName).trim().charAt(0).toUpperCase() || 'K')}</span><div><b>${esc(meName)}</b><small>${esc(meKho || (state.me ? '' : 'Mã truy cập chung'))}</small></div>${role ? `<span class="pill">${esc(ROLE_SHORT[role] || QUYEN_TEXT[state.me.quyen] || role)}</span>` : ''}</div>` : ''}
+      <h3 class="st-sec">Tài khoản &amp; kết nối</h3>
+      <details class="st-group"${c.token ? '' : ' open'}><summary>Kết nối dữ liệu <span class="pill ${c.token ? 'ok' : 'wait'}">${c.token ? 'Đã kết nối' : 'Chưa kết nối'}</span></summary>`}
+      ${first ? `<h2>Kết nối với kho</h2>` : ''}
       ${first ? `<p class="lead">${FIXED_URL ? 'Nhập tài khoản và mật khẩu do người quản lý cấp.' : 'Lấy đường dẫn Web App và mã truy cập từ người quản lý.'}</p>` : ''}
       ${FIXED_URL ? '' : `<label class="field"><span>Đường dẫn Web App</span>
         <input type="url" id="cfgUrl" value="${esc(c.url)}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" ${first ? 'autofocus' : ''}>
@@ -3605,10 +3788,10 @@
       ${state.me && !state.me.admin ? `<div class="me-card">${badgeImg(state.me.vaiTro || state.me.quyen, false)}<b class="role-${esc(state.me.vaiTro || state.me.quyen)}">${esc(state.me.hienThi || state.me.ten)}</b> · <span class="role-${esc(state.me.vaiTro || state.me.quyen)}">${esc(ROLE_SHORT[state.me.vaiTro || state.me.quyen] || QUYEN_TEXT[state.me.quyen] || state.me.quyen)}</span></div>` : ''}
       <div class="notice" id="cfgMsg" hidden></div>
       <button type="button" class="btn btn-primary" id="cfgSave">Lưu và kiểm tra</button>
+      ${first ? '' : '</details>'}
       ${first || !state.me || state.me.admin ? '' : `<button type="button" class="btn btn-ghost" id="cfgPw">🔑 Đổi mật khẩu</button>`}
       ${first || !canManage() ? '' : `<button type="button" class="btn btn-ghost" id="cfgUsers">👥 Quản lý người dùng &amp; phân quyền</button>`}
-      ${first ? '' : `<button type="button" class="btn btn-ghost" data-close>Đóng</button>
-        <button type="button" class="btn btn-danger" id="cfgClearData">Xóa dữ liệu đã lưu trên máy</button>`}
+      ${first ? '' : '<h3 class="st-sec">Hiển thị</h3>'}
       <div class="field theme-field"><span>Giao diện</span>
         <div class="segmented three" role="group" aria-label="Chế độ giao diện">
           <button type="button" class="seg${themeChoice() === 'light' ? ' is-on' : ''}" data-theme-pick="light">☀️ Sáng</button>
@@ -3624,9 +3807,14 @@
         </div>
         <button type="button" class="btn btn-ghost" id="fsReset" style="margin-top:6px">Cỡ chữ mặc định (100%)</button>
       </div>
-      <p class="lead" style="margin:14px 0 0;text-align:center;font-size: calc(12px * var(--fs, 1))">Phiên bản app: <b>${APP_VERSION}</b><span id="luVer"></span></p>
+      ${first ? '' : '<h3 class="st-sec">Ứng dụng</h3>'}
+      <p class="lead" style="margin:6px 0 0;font-size: calc(13px * var(--fs, 1))">Phiên bản app: <b>${APP_VERSION}</b><span id="luVer"></span></p>
       ${window.KLLiveUpdate && window.KLLiveUpdate.isNative ? '<button type="button" class="btn btn-ghost" id="luCheck" style="margin-top:8px">⟳ Kiểm tra cập nhật app</button>' : ''}
+      ${first ? '' : `<button type="button" class="btn btn-danger" id="cfgClearData">Xóa dữ liệu đã lưu trên máy</button>
+        ${c.token ? '<button type="button" class="btn btn-ghost st-logout" id="cfgLogout">Đăng xuất</button>' : ''}
+        <button type="button" class="btn btn-ghost" data-close>Đóng</button>`}
     `);
+    if (!first) $('sheet').classList.add('is-page'); // ĐT 3.0: Cài đặt là 1 trang đầy đủ, không còn bảng trượt
     // Mã bản giao diện đang chạy (live-update.js) — để biết máy đã nhận bản mới từ GitHub chưa.
     if (window.KLLiveUpdate) window.KLLiveUpdate.localInfo().then((L) => { const el = $('luVer'); if (el && L.version) el.textContent = ' · gói ' + L.version; }).catch(() => {});
     { // Thanh kéo cỡ chữ: kéo tới đâu chữ đổi tới đó; thả tay thì lưu (ui-scale.js)
@@ -3653,6 +3841,12 @@
         return;
       }
       if (e.target.id === 'cfgUsers') { openUserAdmin(); return; }
+      if (e.target.id === 'cfgLogout') {
+        if (!confirm('Đăng xuất tài khoản này trên điện thoại? Số liệu đã lưu trên máy vẫn giữ.')) return;
+        state.cfg = Object.assign({}, state.cfg, { token: '' }); save(LS_CFG, state.cfg);
+        state.me = null; save(LS_ME, null); paintAvatar();
+        closeSheet(); openSettings(true); return;
+      }
       if (e.target.id === 'cfgPw') { openChangePassword(); return; }
       if (e.target.id === 'cfgClearData') {
         if (confirm('Xóa toàn bộ số liệu đã lưu trên máy? Lần tới app sẽ tải lại từ đầu.')) {
@@ -3913,7 +4107,7 @@
     if (tab === 'c3d') return []; // Xếp cont 3D chạy tại chỗ, không tải gì
     if (tab === 'scan') return []; // Scan tài liệu chạy tại chỗ, không tải gì
     if (tab === 'qr') return []; // Tạo mã QR chạy tại chỗ, không tải gì
-    if (tab === 'baocao') return []; // báo cáo tải riêng (loadReports), không cần bảng kho
+    if (tab === 'baocao') return SOURCES.filter((k) => k === 'm01' || k === 'm02'); // ĐT 3.0: thẻ tổng tồn An An / kho gửi (file báo cáo tải riêng — loadReports)
     return ['phieu', 'm02'];
   }
 
@@ -4402,7 +4596,13 @@
     if (ch) openLxDetail(ch.dataset.lxid);
   });
   $('homeLx').addEventListener('change', (e) => { if (e.target.id === 'lxPickDate') lxGo(e.target.value); });
+  $('bcBody').addEventListener('input', (e) => {
+    if (e.target.id !== 'bcGuiQ') return;
+    bcQ = e.target.value; const t = $('bcGuiT'); if (t) t.innerHTML = bcGuiTable();
+  });
   $('bcBody').addEventListener('click', (e) => {
+    const bk = e.target.closest('[data-bc-kho]');
+    if (bk) { bcKho = bk.dataset.bcKho; renderBaoCao(); if (state.m01 === undefined || state.m02 === undefined) autoRefresh(); return; }
     const md = e.target.closest('[data-bc-mode]');
     if (md) { bcMode = md.dataset.bcMode === 'file' ? 'file' : 'pl'; renderBaoCao(); return; }
     const ps = e.target.closest('[data-pl-src]');
@@ -4446,6 +4646,7 @@
     if (lo && $('plSizes')) $('plSizes').innerHTML = plSizesHtml(pl.src, lo);
   });
   $('settingsBtn').addEventListener('click', () => openSettings(false));
+  paintAvatar();
   $('scrim').addEventListener('click', () => { if (cfgOk()) closeSheet(); });
   $('cartBar').addEventListener('click', () => openCartSheet());
 
@@ -4598,6 +4799,7 @@
   $('xuatList').addEventListener('click', openLotFrom);
   $('homeResults').addEventListener('click', (e) => { if (openGsFrom(e)) return; openLotFrom(e); });
   $('khoPicker').addEventListener('click', openKhoPicker);
+  $('khoSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-kseg]'); if (b && b.dataset.kseg !== state.xuatSrc) selectKho(b.dataset.kseg); });
   $('homeKho').addEventListener('click', (e) => {
     const k = e.target.closest('[data-kho]');
     if (k) selectKho(k.dataset.kho);
@@ -4633,6 +4835,8 @@
   ['phieuList'].forEach((id) => $(id).addEventListener('click', (e) => {
     const ed = e.target.closest('[data-edit]');
     if (ed) { startEditPhieu(ed.dataset.edit); return; }
+    const cp = e.target.closest('[data-copy]');
+    if (cp) { copyPhieu(cp.dataset.copy); return; }
     const hu = e.target.closest('[data-huy]');
     if (hu) { huyPhieu(hu.dataset.huy); return; }
     const an = e.target.closest('[data-an]');
@@ -4665,6 +4869,7 @@
     if (!b || b.dataset.ks === M8.ks) return;
     M8.ks = b.dataset.ks; save('klanan.ksTab', M8.ks); M8.limit = PAGE; renderM8();
   });
+  $('ksCheckBtn').addEventListener('click', () => { M8.ks = M8.ks === 'lookup' ? 'history' : 'lookup'; save('klanan.ksTab', M8.ks); M8.limit = PAGE; renderM8(); window.scrollTo(0, 0); });
   $('m8Body').addEventListener('click', (e) => {
     if (e.target.id === 'ksClear') { M8.inp = {}; save('klanan.ksInput', M8.inp); $('m8Body').dataset.built = ''; renderM8(); return; }
     if (e.target.id === 'ksMore') { M8.limit += PAGE; M8.ks === 'rules' ? renderKsRules() : M8.ks === 'nk' ? renderKsNk() : renderKsHist(); return; }

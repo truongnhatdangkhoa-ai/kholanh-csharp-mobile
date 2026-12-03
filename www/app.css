@@ -1058,3 +1058,69 @@ body.has-totalbar .multibar { bottom: calc(var(--tabbar-h) + var(--safe-bottom) 
 .ks-badge.warn { background: var(--amber); color: #fff; }
 .nk-x { margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: var(--paper); color: var(--amber); font-size: calc(13px * var(--fs, 1)); }
 .nk-x small { color: var(--muted); }
+
+/* ===== ĐT 3.0 — giao diện theo mẫu đã duyệt (chỉ dùng biến màu ở :root / dark) ===== */
+.avatar-btn { width: 40px; height: 40px; border-radius: 12px; border: 0; background: var(--cobalt); color: var(--on-cobalt); font: inherit; font-weight: 700; font-size: calc(16px * var(--fs, 1)); display: grid; place-items: center; }
+.avatar-btn[data-role="quantri"] { background: var(--brand-a); }
+.kho-seg { margin: 2px 0 10px; }
+.kho-seg .seg { white-space: nowrap; font-size: calc(14px * var(--fs, 1)); }
+.seg-n { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--amber-soft); color: var(--amber); font-size: calc(11.5px * var(--fs, 1)); }
+.smart-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 2px 2px; font-size: calc(12.5px * var(--fs, 1)); color: var(--muted); }
+.smart-hint .sh-chip { padding: 3px 9px; border-radius: 999px; background: var(--cobalt-soft); color: var(--cobalt); font-weight: 600; }
+.smart-hint small { font-size: inherit; }
+/* Báo cáo */
+.bc-kseg { margin-bottom: 12px; }
+.bc-total { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+.bct-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: calc(13px * var(--fs, 1)); color: var(--muted); }
+.bct-num { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; }
+.bct-num b { font-size: calc(30px * var(--fs, 1)); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.bct-num span { color: var(--muted); font-size: calc(15px * var(--fs, 1)); }
+.bct-sub { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 4px; font-size: calc(13px * var(--fs, 1)); color: var(--muted); }
+.bct-sub b { color: var(--ink); }
+.bc-search { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 12px; background: var(--field-bg); border: 1.5px solid var(--line); border-radius: 12px; margin-bottom: 8px; }
+.bc-search svg { width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; flex: 0 0 auto; }
+.bc-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: calc(15px * var(--fs, 1)); color: var(--ink); }
+/* Bảng tổng theo size (Báo cáo kho gửi · xem lại phiếu · phiếu đang soạn) */
+.sz-block { margin: 8px 0 10px; }
+.sz-block h4 { margin: 0 2px 6px; font-size: calc(12.5px * var(--fs, 1)); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.sz-table { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin-bottom: 10px; }
+.sz-h, .sz-r { display: grid; grid-template-columns: minmax(0, 1fr) 46px 66px 88px; gap: 4px; padding: 8px 12px; font-size: calc(14px * var(--fs, 1)); font-variant-numeric: tabular-nums; }
+.sz-table.no-kg .sz-h, .sz-table.no-kg .sz-r { grid-template-columns: minmax(0, 1fr) 46px 70px; }
+.sz-h { background: var(--seg-bg); font-size: calc(12px * var(--fs, 1)); font-weight: 700; color: var(--muted); }
+.sz-h span:not(:first-child), .sz-r span:not(:first-child) { text-align: right; }
+.sz-r + .sz-r { border-top: 1px solid var(--line); }
+.sz-r span:first-child { font-weight: 600; overflow-wrap: anywhere; }
+.sz-t { font-weight: 700; background: var(--muted-bg); }
+.sz-more span { grid-column: 1 / -1; text-align: left !important; color: var(--muted); font-weight: 400 !important; }
+/* Xem lại phiếu: tiến trình */
+.px-steps { list-style: none; margin: 10px 14px 6px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.px-steps li { display: flex; flex-direction: column; gap: 4px; }
+.px-steps i { height: 6px; border-radius: 3px; background: var(--line); }
+.px-steps li.on i { background: var(--cobalt); }
+.px-steps li.ok i { background: var(--green); }
+.px-steps b { font-size: calc(13px * var(--fs, 1)); }
+.px-steps li:not(.on) b { color: var(--muted); }
+.px-steps small { font-size: calc(12px * var(--fs, 1)); color: var(--muted); }
+.px-wait { margin: 4px 14px 8px; padding: 9px 12px; border-radius: 12px; background: var(--amber-soft); color: var(--amber); font-size: calc(13px * var(--fs, 1)); }
+.row .sz-block { margin: 6px 14px 4px; }
+/* Tra cứu: nút Kiểm tra theo chỉ tiêu */
+.ks-check-btn { margin-top: 12px; }
+.ks-check-btn.is-on { border-color: var(--cobalt); color: var(--cobalt); }
+/* Cài đặt = 1 trang đầy đủ */
+.sheet.is-page { top: 0; bottom: 0; left: 0; right: 0; max-height: none; height: 100%; border-radius: 0; padding-top: calc(var(--safe-top) + 8px); overflow-y: auto; }
+.sheet.is-page .sheet-grip { display: none; }
+.st-head { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; }
+.st-head h2 { margin: 0 !important; }
+.st-back { width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font-size: 28px; line-height: 1; }
+.st-acct { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); margin-bottom: 6px; }
+.st-acct > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.st-acct small { color: var(--muted); font-size: calc(12.5px * var(--fs, 1)); }
+.st-av { width: 44px; height: 44px; border-radius: 12px; background: var(--cobalt); color: var(--on-cobalt); display: grid; place-items: center; font-weight: 700; font-size: 18px; }
+.st-sec { margin: 18px 2px 8px; font-size: calc(12.5px * var(--fs, 1)); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.st-group { border: 1px solid var(--line); border-radius: 14px; background: var(--paper); padding: 0 12px; margin-bottom: 8px; }
+.st-group > summary { min-height: 50px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; cursor: pointer; list-style: none; }
+.st-group > summary::-webkit-details-marker { display: none; }
+.st-group[open] { padding-bottom: 12px; }
+.st-logout { color: var(--red); }
+.pill.ok { color: var(--green); background: var(--green-soft); }
+.st-acct .pill, .st-group .pill { align-self: center; }

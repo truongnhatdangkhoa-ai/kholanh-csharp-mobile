@@ -21,3 +21,6 @@
   Cài đặt = trang đầy đủ (`.sheet.is-page`), mở từ nút chữ cái tài khoản góc phải (`paintAvatar`), có Đăng xuất ·
   Xem lại phiếu: tiến trình Đã soạn / Đã gửi / PC nhận (`phieuStepsHtml`), «Tổng theo size» (`phieuSizeHtml` / `cartSizeHtml`, Vị trí Bột theo mã), «Tạo phiếu giống» cho phiếu đã nhận (`copyPhieu`).
   Chụp thử: Playwright + giả lập Web App (route script.google.com) — ảnh `docs/anh/30-*.png`.
+- ĐT 3.1 (11/12/2026, mẫu người dùng duyệt «Mẫu Kiểm kê trên điện thoại»): **Kiểm kê CHỈ XEM** — tab `kk` (`#view-kk`, `renderKk`), mở bằng nút thứ 3 «Kiểm kê» ở nhóm nút chuyển kho của Tồn kho (`paintKhoSeg` dùng chung 2 màn, `onKhoSegClick`).
+  Dữ liệu: PC 1.404 đẩy tab `KiemKe_Ton` (= «Tồn kiểm kê» PC, `KiemKe/KkPhone`) → Code.gs lệnh `kiemKe` (mã kho `KK` trong `ALL_KHO` / `KHO_OF_ACTION`; Code.gs mới phải dán + Triển khai phiên bản mới).
+  Tìm thông minh = `makeLotMatch` + `smartHintHtml` (nhãn size BTP 50…), Hiện (còn hàng mặc định, lưu `klanan.kkHien`) + Sắp xếp, lọc nhiều cột `openFilterSheet` (Kho / Khu / Dãy từ vị trí `TGn.Khu.Dãy…`, Nhóm, Ngày kiểm, Trang, Mã, Size, HĐ, Đặc tính, Lô), chạm dòng = bảng chi tiết (lần xuất, cùng mã ở vị trí khác). KHÔNG chọn nhiều / lập phiếu / xuất file. Ảnh `docs/anh/31*.png`.

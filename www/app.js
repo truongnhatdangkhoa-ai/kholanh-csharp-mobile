@@ -25,7 +25,7 @@
   // Tăng mỗi lần sửa app.js — hiện ở cuối Cài đặt để kiểm tra điện thoại đang chạy đúng bản chưa.
   // ĐÁNH SỐ LẠI TỪ 1.1 (30/09/2026, trước đó 3.x) — tăng mỗi lần phát hành; nhớ đổi cả ?v= trong index.html
   // và "version" trong package.json (GitHub Actions lấy số đó làm versionName của APK).
-  const APP_VERSION = '3.0 (03/12/2026)';
+  const APP_VERSION = '3.1 (11/12/2026)';
   const PAGE = 50;
 
   // Tên cột — PHẢI khớp tab TonKho_M02 (M2_PUSH_COLUMNS trong main.js của app PC).
@@ -288,7 +288,8 @@
     const hasKho = SOURCES.length > 0;
     // Trang chủ còn là nơi xem lịch xuất nhập hôm nay (bản 3.0) → tài khoản chỉ có quyền LX vẫn có Trang chủ.
     if (t === 'home') return hasKho || canLx() || !(canView('m08') || REPORT_SRCS.some(canReport) || canC3d() || canScan());
-    if (t === 'xuat') return stockKhos().length > 0 || !(canView('m08') || REPORT_SRCS.some(canReport) || canLx() || canC3d() || canScan() || canQr());
+    if (t === 'kk') return canKk(); // ĐT 3.1: Kiểm kê (chỉ xem) — màn con của Tồn kho
+    if (t === 'xuat') return stockKhos().length > 0 || canKk() || !(canView('m08') || REPORT_SRCS.some(canReport) || canLx() || canC3d() || canScan() || canQr());
     if (t === 'phieu') return hasKho && canCreate();
     if (t === 'baocao') return REPORT_SRCS.some(canReport);
     if (t === 'm8') return canView('m08');
@@ -300,7 +301,7 @@
   }
   const firstTab = () => ['home', 'xuat', 'baocao', 'm8', 'tools'].find(tabOk) || 'home';
   const TOOL_TABS = ['c3d', 'scan', 'qr'];
-  const tabBtnOf = (t) => (TOOL_TABS.includes(t) ? 'tools' : t); // Xếp cont / Scan sáng tab Công cụ
+  const tabBtnOf = (t) => (TOOL_TABS.includes(t) ? 'tools' : t === 'kk' ? 'xuat' : t); // Xếp cont / Scan sáng tab Công cụ
   function showTabUi() {
     document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('is-on', b.dataset.tab === tabBtnOf(state.tab)));
     document.querySelectorAll('.view').forEach((v) => { v.hidden = v.dataset.view !== state.tab; });
@@ -319,7 +320,7 @@
   }
 
   // ---- Kho lưu dữ liệu trên máy: IndexedDB (dung lượng lớn), dự phòng localStorage ----
-  const CACHE_KEYS = ['m02', 'vitri', 'vitribot', 'm01', 'm03', 'm08', 'phieu', 'ks', 'lx']; // ks = kháng sinh tải dần (bản 2.0)
+  const CACHE_KEYS = ['m02', 'vitri', 'vitribot', 'm01', 'm03', 'm08', 'phieu', 'ks', 'lx', 'kk']; // ks = kháng sinh tải dần (bản 2.0)
   const store = (() => {
     let dbp = null;
     const open = () => {
@@ -361,7 +362,7 @@
     }
   }
   // Bảng trên Google Sheet ứng với từng nguồn — để so mốc "PC đẩy lúc" (Meta.lastPushAt_<bảng>).
-  const TABLE_OF = { m02: 'M02', m01: 'M01', vitri: 'M01VT', vitribot: 'M01VTB', m03: 'M03', m08: 'M08' };
+  const TABLE_OF = { m02: 'M02', m01: 'M01', vitri: 'M01VT', vitribot: 'M01VTB', m03: 'M03', m08: 'M08', kk: 'KK' };
   const stampIn = (meta, k) => (meta && (meta['lastPushAt_' + TABLE_OF[k]] || meta.lastPushAt)) || '';
   // "Ngày số liệu" (dd/mm/yyyy) người dùng nhập ở Load Data trên PC — ngày CỦA số tồn, khác giờ PC đẩy lên.
   const DATA_DATE_KEY = { m01: 'm01DataDate', vitri: 'm01ViTriDataDate', vitribot: 'm01ViTriBotDataDate', m02: 'm02DataDate' };
@@ -842,6 +843,12 @@
       el.textContent = `Tổng ${n}/${SOURCES.length} kho đã lưu trên máy` + (at ? ` · PC cập nhật ${fmtTime(at)}` : '');
       return;
     }
+    if (state.tab === 'kk') { // ĐT 3.1: Kiểm kê — mốc PC đẩy bảng KK
+      const d = state.kk, at = d && d.data && stampIn(d.data.meta, 'kk');
+      el.classList.toggle('is-stale', !!(d && d.error && d.data));
+      el.textContent = at ? 'Kiểm kê · số liệu PC lúc ' + fmtTime(at) + (d.error ? ' — đang xem bản lưu trên máy' : state.stale.has('kk') ? ' · PC có số liệu mới, đang tải…' : '') : (d && d.fetchedAt ? 'Tải lúc ' + fmtTime(d.fetchedAt) : '');
+      return;
+    }
     const src = state.tab === 'ton' ? state[state.tonMode] : state.tab === 'phieu' ? state.phieu : state.tab === 'm8' ? state.m08 : state[state.xuatSrc];
     const meta = src && src.data && src.data.meta;
     let text = '';
@@ -874,7 +881,7 @@
   function updateTotalBar(info) {
     const bar = $('totalBar');
     if (!bar) return;
-    if (!info || state.tab !== 'xuat') { bar.hidden = true; document.body.classList.remove('has-totalbar'); return; } // ĐT 3.0: chỉ tab Tồn kho
+    if (!info || (state.tab !== 'xuat' && state.tab !== 'kk')) { bar.hidden = true; document.body.classList.remove('has-totalbar'); return; } // ĐT 3.0: chỉ tab Tồn kho
     $('totalBarLabel').innerHTML = `${info.filtered ? 'Tổng khớp tìm kiếm' : 'Tổng tất cả'} <small>${fmt(info.count)} dòng</small>`;
     $('totalBarValue').innerHTML = `${esc(fmt(info.sum))}${info.unit ? ` <small>${esc(info.unit)}</small>` : ''}`;
     bar.hidden = false;
@@ -2378,13 +2385,14 @@
     renderFreshness();
     if (state.tab === 'home') renderHome();
     if (state.tab === 'xuat') renderXuat();
+    if (state.tab === 'kk') renderKk();
     if (state.tab === 'tools') renderTools();
     if (state.tab === 'm8') renderM8();
     if (state.tab === 'baocao') renderBaoCao();
     if (window.C3DPhone) { if (state.tab === 'c3d') window.C3DPhone.show(); else window.C3DPhone.hide(); }
     if (window.QrPhone) { if (state.tab === 'qr') window.QrPhone.show(); else window.QrPhone.hide(); }
     if (window.ScanPhone) { if (state.tab === 'scan') window.ScanPhone.show(); else window.ScanPhone.hide(); }
-    if (state.tab !== 'xuat') updateTotalBar(null);
+    if (state.tab !== 'xuat' && state.tab !== 'kk') updateTotalBar(null);
     renderCartBar();
     renderMultiBar();
     renderNavBadge();
@@ -2550,14 +2558,7 @@
     };
   }
   // ĐT 3.0: 2 nút chuyển kho (Tồn vị trí An An · Vị trí Bột) thay nút "Chọn kho"; số = dòng đang chờ PC.
-  function renderKhoSeg() {
-    const box = $('khoSeg'); if (!box) return;
-    const ks = stockKhos();
-    box.hidden = ks.length < 2;
-    box.style.gridTemplateColumns = `repeat(${Math.max(ks.length, 1)}, minmax(0, 1fr))`;
-    box.innerHTML = ks.map((k) => { const n = (state.lots[k] || []).filter((l) => l.cho > 0).length;
-      return `<button type="button" role="tab" class="seg${k === state.xuatSrc ? ' is-on' : ''}" aria-selected="${k === state.xuatSrc}" data-kseg="${k}">${esc(KHO[k].name)}${n ? ` <b class="seg-n">${fmt(n)}</b>` : ''}</button>`; }).join('');
-  }
+  function renderKhoSeg() { paintKhoSeg($('khoSeg'), state.xuatSrc); }
   function selectKho(k) {
     if (k !== 'tong' && !SOURCES.includes(k)) return;
     // Tồn kho An An / Tồn kho gửi không còn ở tab Tồn kho → mở Báo cáo đúng kho
@@ -2568,6 +2569,181 @@
     save('klanan.xuatSrc', k);
     state.limit.xuat = PAGE;
     if (state.tab !== 'xuat') switchTab('xuat'); else { renderAll(); autoRefresh(); }
+  }
+
+  // ------------------------------------------------------------------ KIỂM KÊ (ĐT 3.1 — CHỈ XEM, mẫu người dùng duyệt 11/12/2026)
+  // PC 1.404 đẩy tab KiemKe_Ton (= tab «Tồn kiểm kê» trên PC: Số lượng trên trang − sổ xuất, đến lúc đẩy) → lệnh 'kiemKe'
+  // (mã kho điện thoại 'KK'). Màn riêng (tab 'kk', nút thứ 3 «Kiểm kê» ở nhóm nút chuyển kho của Tồn kho): tìm thông minh
+  // như Tồn vị trí (nhãn size BTP 50, vị trí H.02…), lọc nhanh Hiện + Sắp xếp, lọc nhiều cột (Kho / Khu / Dãy / Nhóm /
+  // Ngày kiểm / Trang / Mã / Size / HĐ / Đặc tính / Lô). KHÔNG chọn nhiều, KHÔNG lập phiếu, KHÔNG xuất file, KHÔNG ghi gì về PC.
+  const canKk = () => !state.me || (state.me.kho || []).includes('KK');
+  const KK = { q: '', trail: false, hien: load('klanan.kkHien', 'con'), sort: '', colf: {}, limit: PAGE, lots: [], of: null };
+  const KK_COLS = { vt: 'Vị trí', ma: 'Mã hàng', size: 'Size', tl: 'Trọng lượng', sl: 'Số lượng', xuat: 'SL xuất', ngayXuat: 'Ngày xuất', con: 'Còn lại', net: 'Net còn lại',
+    hd: 'Hợp đồng', lo: 'Lô', dt: 'Đặc tính', gc: 'Ghi chú', trang: 'Trang kiểm kê', ngayKiem: 'Ngày kiểm', lan: 'Lần xuất' };
+  const KK_FIELDS = [
+    { key: 'kho', label: 'Kho' }, { key: 'khu', label: 'Khu' }, { key: 'day', label: 'Dãy' }, { key: 'nhom', label: 'Nhóm hàng' },
+    { key: 'ngayKiem', label: 'Ngày kiểm' }, { key: 'trang', label: 'Trang kiểm kê' }, { key: 'ma', label: 'Mã hàng' }, { key: 'sizeTag', label: 'Size' },
+    { key: 'hd', label: 'Hợp đồng' }, { key: 'dt', label: 'Đặc tính' }, { key: 'lo', label: 'Lô' }
+  ];
+  // "TG1.H.02.1.1" → Kho 1 · Khu H · Dãy 02 (không có "TGn." thì không rõ kho)
+  function kkPlace(vt) {
+    const p = String(vt || '').trim().toUpperCase().split('.').filter(Boolean);
+    if (!p.length) return { kho: '', khu: 'Chưa có vị trí', day: '' };
+    let i = 0, kho = '';
+    if (/^TG\d+$/.test(p[0])) { kho = 'Kho ' + p[0].slice(2); i = 1; }
+    return { kho, khu: p[i] ? 'Khu ' + p[i] : '', day: p[i + 1] ? 'Dãy ' + p[i + 1] : '' };
+  }
+  function kkLots() {
+    const d = state.kk && state.kk.data;
+    if (KK.of === d) return KK.lots;
+    KK.of = d; KK.lots = [];
+    if (!d || !d.headers) return KK.lots;
+    const ix = {};
+    Object.entries(KK_COLS).forEach(([k, h]) => { ix[k] = findHeader(d.headers, h); });
+    const tag = sizeTagger();
+    KK.lots = (d.rows || []).map((r, i) => {
+      const f = {};
+      Object.keys(KK_COLS).forEach((k) => { f[k] = ix[k] >= 0 ? String(r[ix[k]] ?? '').trim() : ''; });
+      f.ma = noTpc(f.ma);
+      if (!f.ma) return null;
+      Object.assign(f, kkPlace(f.vt));
+      let st = tag(f.ma, '');
+      if (!st && /^[A-Za-zÀ-ỹĐđ]+\s*\d/.test(f.size)) st = f.size;
+      f.sizeTag = st || f.size;
+      const g = /^([A-Za-z]+)\s*\d/.exec(st || '');
+      f.nhom = g ? g[1].toUpperCase() : '';
+      const con = num(f.con), xuat = num(f.xuat);
+      return {
+        key: 'kk' + i, f, sizeTag: st, title: f.ma, unit: 'kiện', con, xuat, sl: num(f.sl), net: num(f.net),
+        item: { maHang: f.ma, viTri: f.vt },
+        s: norm([f.vt, shortPlace(f.vt), f.ma, f.size, st, f.hd, f.lo, f.dt, f.gc, f.trang, f.ngayKiem].join(' '))
+      };
+    }).filter(Boolean);
+    return KK.lots;
+  }
+  const kkVal = (l, k) => l.f[k] || '';
+  function kkHienOk(l) {
+    if (KK.hien === 'con') return l.con > 0;
+    if (KK.hien === 'xuat') return l.xuat > 0 && l.con > 0;
+    if (KK.hien === 'het') return l.xuat > 0 && l.con <= 0;
+    return true;
+  }
+  function kkQueries() { const a = norm(KK.q).trim().split(/\s+/).filter(Boolean); a.trail = /\s$/.test(KK.q); return a; }
+  function kkFiltered() {
+    const lots = kkLots(), qs = kkQueries();
+    const hit = makeLotMatch(qs, lots);
+    const cf = cfCompile(KK.colf);
+    let rows = lots.filter((l) => kkHienOk(l) && hit(l) && cf.every(([k, set]) => set.has(norm(kkVal(l, k)))));
+    const byVt = (a, b) => natCmp(a.f.vt, b.f.vt) || natCmp(a.f.ma, b.f.ma);
+    const dmy = (s) => String(s || '').split('/').reverse().join('');
+    if (KK.sort === 'ma') rows = rows.sort((a, b) => natCmp(a.f.ma, b.f.ma) || byVt(a, b));
+    else if (KK.sort === 'con') rows = rows.sort((a, b) => b.con - a.con || byVt(a, b));
+    else if (KK.sort === 'ngay') rows = rows.sort((a, b) => dmy(b.f.ngayKiem).localeCompare(dmy(a.f.ngayKiem)) || byVt(a, b));
+    else rows = rows.sort(byVt);
+    return { lots, qs, rows };
+  }
+  // Nút chuyển kho dùng chung 2 màn (Tồn kho + Kiểm kê): các kho tồn + «Kiểm kê» nếu có quyền
+  function khoSegList() { return stockKhos().concat(canKk() ? ['kk'] : []); }
+  function khoSegHtml(active) {
+    return khoSegList().map((k) => {
+      const n = k === 'kk' ? 0 : (state.lots[k] || []).filter((l) => l.cho > 0).length;
+      const name = k === 'kk' ? 'Kiểm kê' : KHO[k].name;
+      return `<button type="button" role="tab" class="seg${k === active ? ' is-on' : ''}" aria-selected="${k === active}" data-kseg="${k}">${esc(name)}${n ? ` <b class="seg-n">${fmt(n)}</b>` : ''}</button>`;
+    }).join('');
+  }
+  function paintKhoSeg(box, active) {
+    if (!box) return;
+    const ks = khoSegList();
+    box.hidden = ks.length < 2;
+    box.style.gridTemplateColumns = `repeat(${Math.max(ks.length, 1)}, minmax(0, 1fr))`;
+    box.innerHTML = khoSegHtml(active);
+  }
+  function kkRowHtml(l) {
+    const f = l.f, place = shortPlace(f.vt);
+    const done = l.xuat > 0 && l.con <= 0;
+    const line2 = [l.sl ? 'SL ' + fmt(l.sl) : '', f.hd, f.dt].filter(Boolean).join(' · ');
+    const pill = l.xuat > 0 ? `<span class="pill wait">${done ? 'đã xuất hết' : 'đã xuất ' + fmt(l.xuat)}${f.ngayXuat ? ' · ' + esc(shortDate(f.ngayXuat)) : ''}</span>` : '';
+    return `<li class="row${l.con <= 0 ? ' is-empty' : ''}">
+      <button type="button" class="krow" data-kk="${esc(l.key)}">
+        <span class="k1"><span class="k-code">${esc(f.ma)}</span><span class="k-place${place ? '' : ' none'}" title="${esc(f.vt)}">${esc(place || '—')}</span>
+          <span class="k-qty"><b>${fmt(Math.max(l.con, 0))}</b></span></span>
+        <span class="k2">${l.sizeTag ? `<span class="k-size">${esc(l.sizeTag)}</span>` : ''}<span class="k-name">${esc(line2)}</span>${pill}</span>
+      </button>
+    </li>`;
+  }
+  function renderKk() {
+    paintKhoSeg($('kkSeg'), 'kk');
+    const list = $('kkList'), meta = $('kkMeta');
+    if ($('kkSearch').value !== KK.q) $('kkSearch').value = KK.q;
+    $('kkHien').value = KK.hien; $('kkSort').value = KK.sort;
+    const d = state.kk && state.kk.data;
+    const none = (t, x) => { list.innerHTML = ''; meta.innerHTML = emptyHtml(t, x); $('kkMore').hidden = true; $('kkHead').hidden = true; $('kkHint').innerHTML = ''; updateTotalBar(null); };
+    if (!canKk()) { none('Chưa được cấp quyền', 'Tài khoản này chưa được tích «Kiểm kê (xem)». Liên hệ người quản lý app PC.'); return; }
+    if (!d) {
+      const err = state.kk && state.kk.error;
+      if (err && /Không có chức năng|không hỗ trợ|unknown/i.test(err)) none('Web App chưa có Kiểm kê', 'Người quản lý dán Code.gs mới vào Apps Script rồi Triển khai › Quản lý triển khai › Phiên bản mới.');
+      else none(err ? 'Chưa tải được' : 'Chưa có số liệu', err || (state.cfg.url ? 'Bấm nút tải lại ở góc trên để lấy danh sách kiểm kê.' : 'Mở Cài đặt để nhập đường dẫn Web App.'));
+      return;
+    }
+    const { lots, qs, rows } = kkFiltered();
+    cfPaint('kkF', KK_FIELDS, KK.colf, () => { KK.limit = PAGE; renderKk(); });
+    $('kkHint').innerHTML = smartHintHtml(qs, lots);
+    const m = d.meta || {};
+    const dot = String(m.kkDot || '').trim();
+    if (!lots.length) { none('Chưa có dòng kiểm kê', (dot ? dot + '. ' : '') + 'Trên PC chưa có trang kiểm kê nào trong đợt, hoặc PC chưa bật bảng «Kiểm kê» ở Đồng bộ điện thoại.'); return; }
+    const filtered = qs.length > 0 || KK.hien !== '' || Object.keys(KK.colf).some((k) => (KK.colf[k] || []).length);
+    meta.innerHTML = `<p class="kk-meta">${dot ? esc(dot) + ' · ' : ''}${fmt(rows.length)} / ${fmt(lots.length)} dòng${m.kkPages ? ' · ' + fmt(m.kkPages) + ' trang' : ''}</p>`;
+    if (!rows.length) {
+      list.innerHTML = ''; $('kkMore').hidden = true; $('kkHead').hidden = true;
+      meta.innerHTML += emptyHtml('Không có dòng nào khớp', 'Thử từ khóa khác, bỏ bớt bộ lọc, hoặc chọn «Hiện: tất cả».');
+      updateTotalBar({ filtered, count: 0, sum: 0, unit: 'kiện' });
+      return;
+    }
+    const shown = rows.slice(0, KK.limit);
+    state.listUnit = 'kiện';
+    setRowColWidths($('view-kk'), shown.map((l) => ['vitri', l]));
+    list.innerHTML = shown.map(kkRowHtml).join('');
+    $('kkHead').hidden = false;
+    $('kkMore').hidden = rows.length <= shown.length;
+    $('kkMore').textContent = `Xem thêm (${fmt(rows.length - shown.length)} dòng)`;
+    const sum = rows.reduce((a, l) => a + Math.max(l.con, 0), 0), kg = rows.reduce((a, l) => a + Math.max(l.net, 0), 0);
+    updateTotalBar({ filtered, count: rows.length, sum: Math.round(sum * 100) / 100, unit: 'kiện · ' + fmt(Math.round(kg)) + ' kg' });
+  }
+  function openKkDetail(key) {
+    const l = kkLots().find((x) => x.key === key);
+    if (!l) return;
+    const f = l.f;
+    const info = [
+      ['Kho · Khu · Dãy', [f.kho, f.khu, f.day].filter(Boolean).join(' · ')], ['Trọng lượng', f.tl ? fmt(num(f.tl)) + ' kg / kiện' : ''],
+      ['Số lượng kiểm', l.sl ? fmt(l.sl) + ' kiện' : ''], ['SL xuất', l.xuat ? fmt(l.xuat) + ' kiện' + (f.ngayXuat ? ' (' + f.ngayXuat + ')' : '') : ''],
+      ['Hợp đồng', f.hd], ['Lô', f.lo], ['Đặc tính', f.dt], ['Ghi chú', f.gc], ['Trang kiểm kê', f.trang], ['Ngày kiểm', f.ngayKiem]
+    ];
+    const lan = String(f.lan || '').split(';').map((x) => x.trim()).filter(Boolean);
+    const other = kkLots().filter((x) => x !== l && x.f.ma === f.ma && x.con > 0);
+    const byVt = new Map(); other.forEach((x) => byVt.set(x.f.vt, (byVt.get(x.f.vt) || 0) + x.con));
+    openSheet(`<div class="sheet-grip"></div>
+      <h2>${esc(l.sizeTag || f.ma)}</h2>
+      <p class="lead kk-code">${esc(f.ma)}</p>
+      <div class="kk-cards">
+        <div class="kk-card is-vt"><span>Vị trí</span><b>${esc(shortPlace(f.vt) || '—')}</b></div>
+        <div class="kk-card"><span>Còn lại</span><b>${fmt(Math.max(l.con, 0))} kiện</b></div>
+        <div class="kk-card"><span>Net còn lại</span><b>${fmt(Math.round(l.net * 100) / 100)} kg</b></div>
+      </div>
+      <dl class="kk-info">${info.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v || '—')}</dd></div>`).join('')}</dl>
+      ${lan.length ? `<h3 class="kk-h">Lần xuất (sổ xuất trên PC)</h3><ul class="kk-lan">${lan.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${byVt.size ? `<h3 class="kk-h">Cùng mã ở vị trí khác (trong kiểm kê)</h3><div class="kk-other">${[...byVt].sort((a, b) => natCmp(a[0], b[0])).map(([v, n]) => `<span class="kk-vt">${esc(shortPlace(v) || '—')} · ${fmt(n)}</span>`).join('')}</div>` : ''}
+      <button type="button" class="btn btn-ghost" id="kkClose">Đóng</button>`);
+    $('sheetBody').onclick = (e) => { if (e.target.closest('#kkClose')) closeSheet(); };
+  }
+  function openKkFilter() {
+    openFilterSheet({ fields: KK_FIELDS, store: KK.colf, valueOf: kkVal, baseRows: () => kkLots().filter(kkHienOk), rerender: () => { KK.limit = PAGE; renderKk(); } });
+  }
+  function onKhoSegClick(e) {
+    const b = e.target.closest('[data-kseg]'); if (!b) return;
+    const k = b.dataset.kseg;
+    if (k === 'kk') { if (state.tab !== 'kk') switchTab('kk'); return; }
+    if (state.tab === 'kk') { state.xuatSrc = k; save('klanan.xuatSrc', k); state.limit.xuat = PAGE; switchTab('xuat'); return; }
+    if (k !== state.xuatSrc) selectKho(k);
   }
 
   // ------------------------------------------------------------------ Công cụ (ĐT 0.6)
@@ -3936,7 +4112,7 @@
   // 3.1 (PC 7.43): ĐẦY ĐỦ như app PC — 4 vai trò, kho điện thoại + module PC từng người, cấp bậc (không xem mã / sửa / xóa người cùng cấp hoặc cao hơn),
   // Quản lý được cấp quyền Tài khoản, Quản trị tự bỏ tick module / kho. Luật kiểm tra thật nằm ở Web App (Code.gs › pqSave_) — nơi này chỉ khóa ô cho dễ dùng.
   const PQ_KHO = [['M01', 'Tồn kho An An'], ['M01VT', 'Tồn theo vị trí'], ['M01VTB', 'Vị trí Bột'], ['M02', 'Tồn kho gửi'],
-    ['M08', 'Tra cứu kháng sinh'], ['BC01', 'Báo cáo Tồn kho An An'], ['BC02', 'Báo cáo Tồn kho gửi'], ['LX', 'Lịch xuất nhập hàng'], ['C3D', 'Xếp cont 3D'], ['SCAN', 'Scan tài liệu'], ['QR', 'Tạo mã QR'],
+    ['M08', 'Tra cứu kháng sinh'], ['BC01', 'Báo cáo Tồn kho An An'], ['BC02', 'Báo cáo Tồn kho gửi'], ['LX', 'Lịch xuất nhập hàng'], ['C3D', 'Xếp cont 3D'], ['SCAN', 'Scan tài liệu'], ['QR', 'Tạo mã QR'], ['KK', 'Kiểm kê (xem)'],
     ['M03', 'NXT Bột/Sốt']];
   // Module mở được trên app PC + quyền riêng từng mục Cài đặt — GIỐNG PQ_PC (main.js) / PC (tai-khoan.js)
   const PQ_PC = [['M01', '01 · Tồn An An'], ['M01VT', '01 · Tồn theo vị trí'], ['M01VTB', '01 · Vị trí bột'], ['M02', '02 · Tồn Kho Gửi'],
@@ -4095,11 +4271,12 @@
   }
 
   // ------------------------------------------------------------------ tải dữ liệu
-  const ACTION = { m02: 'tonKhoGui', m01: 'tonKho', vitri: 'viTri', vitribot: 'viTriBot', m03: 'tonKhoM03', m08: 'm08', phieu: 'phieu' };
+  const ACTION = { m02: 'tonKhoGui', m01: 'tonKho', vitri: 'viTri', vitribot: 'viTriBot', m03: 'tonKhoM03', m08: 'm08', phieu: 'phieu', kk: 'kiemKe' };
   function neededFor(tab) {
     // Trang chủ cần số liệu của MỌI kho được dùng (ô tổng tồn + tìm mã trong mọi kho): lần đầu tải đủ 5 kho
     // một lượt; từ đó dùng bản lưu trên máy, chỉ tải lại kho nào PC vừa đẩy bản mới.
     if (tab === 'home') return SOURCES.length ? ['phieu'].concat(SOURCES) : []; // chỉ quyền LX: lịch hôm nay tải riêng (loadLx)
+    if (tab === 'kk') return canKk() ? ['kk'] : [];
     if (tab === 'xuat') return state.xuatSrc === 'tong' ? SOURCES.slice() : [state.xuatSrc]; // Tổng: cần mọi kho
     if (tab === 'ton') return [state.tonMode];
     if (tab === 'm8') return ['m08'];
@@ -4113,7 +4290,7 @@
 
   const queuedKeys = new Set();
   // ĐT 1.17: tên nguồn trong popup tiến trình tải dữ liệu (mẫu 1)
-  const REFRESH_LBL = { m02: SRC_LABEL.M02, m01: SRC_LABEL.M01, vitri: SRC_LABEL.M01VT, vitribot: SRC_LABEL.M01VTB, m03: SRC_LABEL.M03, m08: 'Tổng hợp (M08)', phieu: 'Phiếu đã gửi' };
+  const REFRESH_LBL = { m02: SRC_LABEL.M02, m01: SRC_LABEL.M01, vitri: SRC_LABEL.M01VT, vitribot: SRC_LABEL.M01VTB, m03: SRC_LABEL.M03, m08: 'Tổng hợp (M08)', phieu: 'Phiếu đã gửi', kk: 'Kiểm kê' };
   async function refresh(keys, opt) {
     if (!cfgOk()) { openSettings(true); return; }
     const list = keys || neededFor(state.tab);
@@ -4146,6 +4323,7 @@
   function switchTab(tab) {
     if (state.multi && state.multi.on && tab !== 'xuat') setMulti(false, true); // rời tab Kho → thôi chọn nhiều
     if (!tabOk(tab)) tab = firstTab();
+    if (tab === 'xuat' && !stockKhos().length && canKk()) tab = 'kk'; // ĐT 3.1: chỉ có quyền Kiểm kê
     state.tab = tab;
     showTabUi();
     window.scrollTo(0, 0);
@@ -4183,7 +4361,7 @@
     const pendSig = JSON.stringify(st.pending || {});
     let changed = pendSig !== lastPendingSig || JSON.stringify(state.me || null) !== meBefore; // quyền đổi → vẽ lại
     lastPendingSig = pendSig;
-    SOURCES.concat(['m08']).forEach((k) => {
+    SOURCES.concat(['m08'], canKk() ? ['kk'] : []).forEach((k) => {
       const d = state[k] && state[k].data;
       if (!d) return;
       d.pending = st.pending || {};
@@ -4799,7 +4977,15 @@
   $('xuatList').addEventListener('click', openLotFrom);
   $('homeResults').addEventListener('click', (e) => { if (openGsFrom(e)) return; openLotFrom(e); });
   $('khoPicker').addEventListener('click', openKhoPicker);
-  $('khoSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-kseg]'); if (b && b.dataset.kseg !== state.xuatSrc) selectKho(b.dataset.kseg); });
+  $('khoSeg').addEventListener('click', onKhoSegClick);
+  // ĐT 3.1: Kiểm kê (chỉ xem)
+  $('kkSeg').addEventListener('click', onKhoSegClick);
+  $('kkSearch').addEventListener('input', (e) => { KK.q = e.target.value; KK.limit = PAGE; renderKk(); });
+  $('kkHien').addEventListener('change', (e) => { KK.hien = e.target.value; save('klanan.kkHien', KK.hien); KK.limit = PAGE; renderKk(); });
+  $('kkSort').addEventListener('change', (e) => { KK.sort = e.target.value; KK.limit = PAGE; renderKk(); });
+  $('kkFBtn').addEventListener('click', openKkFilter);
+  $('kkMore').addEventListener('click', () => { KK.limit += PAGE; renderKk(); });
+  $('kkList').addEventListener('click', (e) => { const b = e.target.closest('[data-kk]'); if (b) openKkDetail(b.dataset.kk); });
   $('homeKho').addEventListener('click', (e) => {
     const k = e.target.closest('[data-kho]');
     if (k) selectKho(k.dataset.kho);

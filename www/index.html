@@ -152,6 +152,47 @@
       <button class="more-btn" id="xuatMore" type="button" hidden>Xem thêm</button>
     </section>
 
+    <!-- KIỂM KÊ (ĐT 3.1) — CHỈ XEM: danh sách Tồn kiểm kê PC đẩy lên (tab KiemKe_Ton). renderKk() trong app.js.
+         Không chọn nhiều, không lập phiếu, không xuất file. Nút chuyển kho dùng chung với Tồn kho (paintKhoSeg). -->
+    <section class="view" id="view-kk" data-view="kk" hidden>
+      <div class="segmented two kho-seg" id="kkSeg" role="tablist" aria-label="Chọn kho"></div>
+      <div class="search-row">
+        <div class="search-flex">
+          <input type="search" class="search" id="kkSearch" placeholder="Gõ nhanh: BTP 50, H.02, mã, HĐ…" autocomplete="off" aria-label="Tìm trong kiểm kê: nhãn size, vị trí, mã hàng, hợp đồng, lô, đặc tính">
+          <button type="button" class="filter-btn" id="kkFBtn" aria-label="Lọc theo nhiều cột">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></svg>
+            <span class="filter-badge" id="kkFBadge" hidden>0</span>
+          </button>
+        </div>
+        <div class="filter-chips" id="kkFChips"></div>
+        <div id="kkHint"></div>
+      </div>
+      <div class="opt-row">
+        <label class="sort-pick" title="Hiện dòng nào">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          <select id="kkHien" aria-label="Hiện dòng nào">
+            <option value="con">Hiện: còn hàng</option>
+            <option value="">Hiện: tất cả</option>
+            <option value="xuat">Hiện: đã xuất 1 phần</option>
+            <option value="het">Hiện: đã xuất hết</option>
+          </select>
+        </label>
+        <label class="sort-pick" title="Sắp xếp danh sách">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>
+          <select id="kkSort" aria-label="Sắp xếp danh sách">
+            <option value="">Sắp xếp: vị trí</option>
+            <option value="ma">Mã hàng A → Z</option>
+            <option value="con">Còn lại nhiều → ít</option>
+            <option value="ngay">Ngày kiểm mới trước</option>
+          </select>
+        </label>
+      </div>
+      <div id="kkMeta"></div>
+      <div class="list-head" id="kkHead" hidden><span>Mã hàng</span><span>Vị trí</span><span>Còn lại</span></div>
+      <ul class="list" id="kkList"></ul>
+      <button class="more-btn" id="kkMore" type="button" hidden>Xem thêm</button>
+    </section>
+
     <!-- BÁO CÁO: file Excel PC dựng sẵn (Báo Cáo Tổng Tồn, Bảng Tổng Hợp HLSO, Bảng Tổng Hợp M02) — renderBaoCao()
          trong app.js. Tab chỉ hiện khi tài khoản có quyền BC01 / BC02 (Cài đặt người dùng → Kho được dùng). -->
     <section class="view" id="view-baocao" data-view="baocao" hidden>

@@ -1124,3 +1124,23 @@ body.has-totalbar .multibar { bottom: calc(var(--tabbar-h) + var(--safe-bottom) 
 .st-logout { color: var(--red); }
 .pill.ok { color: var(--green); background: var(--green-soft); }
 .st-acct .pill, .st-group .pill { align-self: center; }
+
+/* ---- ĐT 3.1: Kiểm kê (chỉ xem) — chỉ dùng biến màu Băng sạch ---- */
+.kk-meta { margin: 4px 2px 8px; color: var(--muted); font-size: calc(12.5px * var(--fs, 1)); }
+.sheet .kk-code { font-family: ui-monospace, monospace; margin-bottom: 12px; }
+.kk-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.kk-card { background: var(--muted-bg); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kk-card span { font-size: calc(11.5px * var(--fs, 1)); color: var(--muted); }
+.kk-card b { font-size: calc(16px * var(--fs, 1)); color: var(--ink); overflow-wrap: anywhere; }
+.kk-card.is-vt { background: var(--cobalt-soft); }
+.kk-card.is-vt span, .kk-card.is-vt b { color: var(--cobalt); }
+.kk-info { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.kk-info > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: calc(13.5px * var(--fs, 1)); }
+.kk-info > div:first-child { border-top: 0; }
+.kk-info dt { color: var(--muted); flex: none; }
+.kk-info dd { margin: 0; text-align: right; color: var(--ink); overflow-wrap: anywhere; }
+.kk-h { margin: 4px 0 6px; font-size: calc(12.5px * var(--fs, 1)); color: var(--muted); font-weight: 600; }
+.kk-lan { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.kk-lan li { background: var(--muted-bg); border-radius: 10px; padding: 7px 12px; font-size: calc(13px * var(--fs, 1)); }
+.kk-other { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.kk-other .kk-vt { display: inline-block; padding: 4px 10px; border-radius: 8px; background: var(--cobalt-soft); color: var(--cobalt); font-weight: 600; font-size: calc(13px * var(--fs, 1)); }

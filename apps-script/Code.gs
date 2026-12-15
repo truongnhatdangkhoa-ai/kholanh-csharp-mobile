@@ -151,7 +151,7 @@ var M2 = { maHang: 'Mã hàng', tenHang: 'Tên hàng', soLo: 'Số lô', size: '
 function doGet(e) {
   var q = (e && e.parameter) || {};
   // PC 1.110: mở đường dẫn /exec bằng trình duyệt để biết Google đang chạy bản Code.gs nào (dán xong mà vẫn bản cũ = chưa Triển khai › Phiên bản mới).
-  return json_({ ok: true, app: 'Kho Lạnh An An', banCodeGs: 'DT-3.2', dangNhapMayMoi: true, message: 'Web App đang chạy. Ứng dụng điện thoại gọi bằng POST.' });
+  return json_({ ok: true, app: 'Kho Lạnh An An', banCodeGs: 'DT-3.3', dangNhapMayMoi: true, message: 'Web App đang chạy. Ứng dụng điện thoại gọi bằng POST.' });
 }
 
 // PC 1.65 — CHẶN DÒ MÃ PC_TOKEN: link Web App công khai (GitHub Pages) nên ai cũng gửi thử mã được. Sai quá PC_FAIL_MAX lần trong
@@ -221,7 +221,7 @@ function doPost(e) {
     switch (action) {
       case 'ping': return json_({ ok: true, meta: getMeta_() });
       // Điện thoại hỏi "tôi là ai, được làm gì" — để ẩn kho / nút không có quyền.
-      case 'toi': return json_({ ok: true, user: { admin: !!user.admin, quanTri: !!user.quanTri, quanLy: !!user.quanLy, vaiTro: user.vaiTro || (user.admin ? 'quantri' : 'xem'), ten: user.ten, hienThi: user.hienThi || user.ten, quyen: user.quyen, kho: user.kho, pc: user.pc || [], canPq: pqAllowed_(user), canTk: userLv_(user) >= 4 && !!props.getProperty('TK_MA_DOC') } });
+      case 'toi': return json_({ ok: true, user: { admin: !!user.admin, quanTri: !!user.quanTri, quanLy: !!user.quanLy, vaiTro: user.vaiTro || (user.admin ? 'quantri' : 'xem'), ten: user.ten, hienThi: user.hienThi || user.ten, quyen: user.quyen, kho: user.kho, pc: user.pc || [], canPq: pqAllowed_(user), canTk: userLv_(user) >= 4 && !!props.getProperty('TK_MA_DOC'), lv: userLv_(user) } });
       // Quản lý người dùng ngay trên điện thoại (chỉ Quản trị / APP_TOKEN chung) — ghi thẳng tab PhanQuyen.
       case 'pq.list': return json_(pqList_(user));
       case 'pq.luu': return json_(pqSave_(user, req.u));
@@ -233,6 +233,7 @@ function doPost(e) {
       case 'tk.luu': return json_(tkDtSave_(user, req.u, !!req.moi));
       case 'tk.matKhau': return json_(tkDtMatKhau_(user, req.ten, req.matKhau));
       case 'tk.xoa': return json_(tkDtXoa_(user, req.ten));
+      case 'thongBao': return json_(tbList_(user)); // ĐT 3.3: trung tâm thông báo
       // Câu hỏi "nhẹ" lúc mở app: mốc PC đẩy từng bảng + số đang chờ — điện thoại dùng dữ liệu đã
       // lưu trên máy, chỉ tải lại bảng nào PC vừa cập nhật.
       case 'trangThai': return json_({ ok: true, meta: getMeta_(), pending: pendingByKey_() });
@@ -281,6 +282,8 @@ function doPost(e) {
       case 'pc.emailQuet': return json_(emailQuet_());
       case 'pc.archive': return json_(pcArchive_(req.days));
       case 'pc.ksUpsert': return json_(pcKsUpsert_(req.rows, req.dels, req.full));
+      case 'pc.thongBao': return json_(pcThongBao_(req.items)); // ĐT 3.3: PC gửi thông báo (thư xe, Trợ lý)
+      case 'pc.nhatKyTk': return json_(pcNhatKyTk_(req.sau)); // ĐT 3.3: PC đọc nhật ký tài khoản sửa trên điện thoại → Nhật ký thao tác
       // PC 2.07 — Drive cá nhân: Client ID / Secret OAuth dùng chung, lưu trong Thuộc tính tập lệnh (KHÔNG nằm trong Sheet) để máy PC mới tự lấy về.
       case 'pc.driveClientGet': return json_(pcDriveClientGet_());
       case 'pc.driveClientSet': return json_(pcDriveClientSet_(req.clientId, req.clientSecret));
@@ -1412,6 +1415,7 @@ function pcWriteTable_(name, columns, rows) {
   if (!lock.tryLock(30000)) throw new Error('Sheet đang bận, thử lại sau.');
   try {
     var sh = ss_().getSheetByName(name) || ss_().insertSheet(name);
+    var lxCu = name === TAB.LX ? readTab_(name) : null; // ĐT 3.3: so lịch cũ ↔ mới để báo lịch xuất mới / đổi
     if (name === TAB.PQ) pcBackupPq_(sh); // PC 7.95: lưu bản sao danh sách tài khoản TRƯỚC khi ghi đè
     var nCols = columns.length;
     var values = [columns.map(String)].concat(rows.map(function (r) {
@@ -1441,6 +1445,8 @@ function pcWriteTable_(name, columns, rows) {
     if (lastRow > values.length) sh.getRange(values.length + 1, 1, lastRow - values.length, Math.max(lastCol, 1)).clearContent();
     if (lastCol > nCols) sh.getRange(1, nCols + 1, Math.max(lastRow, 1), lastCol - nCols).clearContent();
     SpreadsheetApp.flush();
+    if (lxCu) tbGhi_(tbLichXuat_(lxCu, columns.map(String), rows));
+    else if (TB_TON_[name]) tbGhi_(tbTon_(name, rows));
     return { ok: true, rows: rows.length };
   } finally {
     lock.releaseLock();
@@ -1508,7 +1514,7 @@ function pcMarkRows_(name, updates) {
     var headers = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(String);
     // AN TOÀN (09/2026): PC gửi kèm "id" phiếu → kiểm tra dòng rowNumber đúng là phiếu đó. Dòng đã dịch chuyển
     // (VD vừa lưu trữ phiếu cũ, xóa dòng) thì tìm lại theo id; không thấy thì BỎ QUA thay vì ghi nhầm phiếu khác.
-    var cId = headers.indexOf('id'), idRow = null, skipped = 0;
+    var cId = headers.indexOf('id'), idRow = null, skipped = 0, tb = [];
     var rowOfId = function (id) {
       if (!idRow) {
         idRow = {};
@@ -1529,8 +1535,10 @@ function pcMarkRows_(name, updates) {
         if (idx < 0) throw new Error('Tab "' + name + '" thiếu cột "' + col + '".');
         sh.getRange(rowNumber, idx + 1).setNumberFormat('@').setValue(String(u.values[col]));
       });
+      if (name === TAB.PX && u.values && u.values.trangThai !== undefined) { var x = tbPhieu_(sh, headers, rowNumber, u.values.trangThai); if (x) tb.push(x); } // ĐT 3.3
     });
     SpreadsheetApp.flush();
+    if (tb.length) tbGhi_(tb);
     return { ok: true, updated: updates.length - skipped, skipped: skipped };
   } finally {
     lock.releaseLock();
@@ -2276,4 +2284,154 @@ function tkDoiMaChung_(me, cur, moi) {
   }
   tkGhiNhatKy_(me, 'Tự đổi mật khẩu', ten, '');
   return { ok: true, chung: true };
+}
+
+// ============================================================================================
+// ĐT 3.3 (15/12/2026) — TRUNG TÂM THÔNG BÁO (bước A: app hỏi khi mở + mỗi 2 phút; chưa đẩy Firebase)
+// Tab "ThongBao": mỗi dòng 1 sự kiện. Ai thấy: nguoiNhan (đúng tên người dùng) · kho (người có kho đó) · capToiThieu (cấp ≥).
+// Sự kiện (người dùng chốt bảng thiết kế 15/12):
+//   lx    Lịch xuất mới / đổi ngày, giờ đóng, số cont      — người có kho LX     (Code.gs tự so lúc PC ghi tab LichXuat_Cont)
+//   phieu Phiếu xuất mình tạo: PC đã nhận / bị từ chối       — người tạo phiếu     (Code.gs, lúc PC đánh dấu tab PhieuXuat)
+//   xe    Thư «Thông tin xe» mới / chờ duyệt gán lịch       — Quản lý trở lên     (PC gửi lệnh pc.thongBao)
+//   ton   PC vừa đẩy số tồn mới (An An, Kho gửi, Tồn vị trí, Kiểm kê) — người có kho đó, app MẶC ĐỊNH TẮT (Code.gs, lúc PC ghi tab)
+//   troly Trợ lý PC báo lỗi đỏ                              — Quản trị            (PC gửi lệnh pc.thongBao)
+// Giữ TB_GIU_NGAY_ ngày, tối đa TB_TOI_DA_ dòng. Đã đọc / bật tắt từng loại lưu trên điện thoại.
+// ============================================================================================
+var TB_TAB_ = 'ThongBao';
+var TB_COT_ = ['id', 'luc', 'loai', 'tieuDe', 'noiDung', 'mo', 'kho', 'nguoiNhan', 'capToiThieu', 'khoa'];
+var TB_LOAI_ = ['lx', 'phieu', 'xe', 'ton', 'troly'];
+var TB_GIU_NGAY_ = 30, TB_TOI_DA_ = 3000, TB_GOP_PHUT_ = 30;
+var TB_TON_ = {}; TB_TON_[TAB.M01] = ['M01', 'Tồn kho An An']; TB_TON_[TAB.M02] = ['M02', 'Tồn kho gửi']; TB_TON_[TAB.VITRI] = ['M01VT', 'Tồn vị trí An An']; TB_TON_[TAB.KK] = ['KK', 'Kiểm kê'];
+
+function tbTab_() {
+  var sh = ss_().getSheetByName(TB_TAB_);
+  if (!sh) {
+    sh = ss_().insertSheet(TB_TAB_);
+    sh.getRange(1, 1, 1, TB_COT_.length).setValues([TB_COT_]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function tbDoc_() {
+  var t = readTab_(TB_TAB_), out = [];
+  t.rows.forEach(function (r) { var o = {}; TB_COT_.forEach(function (c) { var i = t.headers.indexOf(c); o[c] = i >= 0 && r[i] !== null && r[i] !== undefined ? String(r[i]) : ''; }); if (o.id) out.push(o); });
+  return out;
+}
+/**
+ * Ghi sự kiện (KHÔNG tự giữ khóa — nơi gọi đã giữ hoặc chấp nhận ghi lẻ). Mỗi mục: { loai, tieuDe, noiDung, mo, kho, nguoiNhan, capToiThieu, khoa, gop }.
+ * khoa trùng dòng đã có: gop = true → cập nhật dòng đó nếu trong TB_GOP_PHUT_ phút (vd tồn mới đẩy liên tục); còn lại bỏ qua (mỗi sự kiện 1 lần).
+ */
+function tbGhi_(items) {
+  items = (items || []).filter(function (x) { return x && TB_LOAI_.indexOf(x.loai) >= 0 && String(x.tieuDe || '').trim(); });
+  if (!items.length) return 0;
+  try {
+    var sh = tbTab_(), list = tbDoc_(), now = new Date(), nowIso = now.toISOString(), them = 0, doi = false;
+    var han = now.getTime() - TB_GIU_NGAY_ * 864e5;
+    var cu = list.filter(function (o) { var t = Date.parse(o.luc); return !(t < han); });
+    if (cu.length !== list.length) doi = true;
+    items.forEach(function (x) {
+      var khoa = String(x.khoa || '').slice(0, 200), row = {
+        id: Utilities.getUuid().replace(/-/g, '').slice(0, 12), luc: nowIso, loai: x.loai,
+        tieuDe: String(x.tieuDe).slice(0, 140), noiDung: String(x.noiDung || '').slice(0, 500), mo: String(x.mo || '').slice(0, 40),
+        kho: String(x.kho || ''), nguoiNhan: String(x.nguoiNhan || '').toLowerCase(), capToiThieu: String(x.capToiThieu || ''), khoa: khoa
+      };
+      var at = -1;
+      if (khoa) for (var i = cu.length - 1; i >= 0; i--) if (cu[i].khoa === khoa) { at = i; break; }
+      if (at >= 0) {
+        if (!x.gop || now.getTime() - Date.parse(cu[at].luc) > TB_GOP_PHUT_ * 6e4) { if (!x.gop) return; at = -1; }
+      }
+      if (at >= 0) { cu.splice(at, 1); cu.push(row); doi = true; return; } // gộp: thay dòng cũ bằng dòng mới (id mới → điện thoại coi là chưa đọc)
+      cu.push(row); them++; doi = true;
+    });
+    if (!doi) return 0;
+    if (cu.length > TB_TOI_DA_) cu = cu.slice(cu.length - TB_TOI_DA_);
+    var values = [TB_COT_].concat(cu.map(function (o) { return TB_COT_.map(function (c) { return o[c] || ''; }); }));
+    if (sh.getMaxRows() < values.length) sh.insertRowsAfter(sh.getMaxRows(), values.length - sh.getMaxRows());
+    sh.getRange(1, 1, values.length, TB_COT_.length).setNumberFormat('@').setValues(values);
+    var last = sh.getLastRow();
+    if (last > values.length) sh.getRange(values.length + 1, 1, last - values.length, TB_COT_.length).clearContent();
+    return them;
+  } catch (e) { return 0; } // thông báo lỗi không được làm hỏng việc chính (PC ghi tồn / đánh dấu phiếu)
+}
+/** Người dùng này có thấy thông báo o không. */
+function tbThay_(u, o) {
+  if (o.nguoiNhan && (u.admin || String(u.ten || '').toLowerCase() !== o.nguoiNhan)) return false;
+  if (o.kho && !u.admin && (u.kho || []).indexOf(o.kho) < 0) return false;
+  if (o.capToiThieu && userLv_(u) < Number(o.capToiThieu)) return false;
+  return true;
+}
+/** Lệnh thongBao (điện thoại): thông báo của người gọi trong 14 ngày, mới nhất trước, tối đa 80. */
+function tbList_(u) {
+  var han = Date.now() - 14 * 864e5;
+  var items = tbDoc_().filter(function (o) { var t = Date.parse(o.luc); return !(t < han) && tbThay_(u, o); })
+    .sort(function (a, b) { return a.luc < b.luc ? 1 : a.luc > b.luc ? -1 : 0; }).slice(0, 80)
+    .map(function (o) { return { id: o.id, luc: o.luc, loai: o.loai, tieuDe: o.tieuDe, noiDung: o.noiDung, mo: o.mo }; });
+  return { ok: true, now: new Date().toISOString(), items: items, loai: TB_LOAI_ };
+}
+/** Lệnh pc.thongBao: PC gửi sự kiện chỉ PC biết (xe, troly). Không nhận loại khác để PC không giả sự kiện Code.gs tự sinh. */
+function pcThongBao_(items) {
+  if (!Array.isArray(items)) return { ok: false, error: 'Thiếu danh sách thông báo.' };
+  var ok = items.slice(0, 50).filter(function (x) { return x && (x.loai === 'xe' || x.loai === 'troly'); })
+    .map(function (x) { return { loai: x.loai, tieuDe: x.tieuDe, noiDung: x.noiDung, mo: x.mo, khoa: x.khoa, kho: '', nguoiNhan: '', capToiThieu: x.loai === 'troly' ? 4 : 3 }; });
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('Sheet đang bận, thử lại sau.');
+  try { return { ok: true, them: tbGhi_(ok) }; } finally { lock.releaseLock(); }
+}
+
+// ---- sự kiện Code.gs tự sinh
+function tbNgayVn_(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? m[3] + '/' + m[2] : String(s || ''); }
+function tbHomNay_() { return Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd'); }
+/** Lịch xuất: so bảng cũ ↔ mới (theo id). Bảng cũ trống (lần đầu) → không báo. Nhiều thay đổi → gộp 1 thông báo. */
+function tbLichXuat_(oldT, columns, rows) {
+  if (!oldT || !oldT.headers.length || !oldT.rows.length) return [];
+  var oi = function (c) { return oldT.headers.indexOf(c); }, ni = function (c) { return columns.indexOf(c); };
+  if (oi('id') < 0 || ni('id') < 0) return [];
+  var V = function (r, i) { return i < 0 || r[i] === null || r[i] === undefined ? '' : String(r[i]).trim(); };
+  var cu = {}; oldT.rows.forEach(function (r) { var id = V(r, oi('id')); if (id) cu[id] = r; });
+  var homNay = tbHomNay_(), out = [];
+  rows.forEach(function (r) {
+    var id = V(r, ni('id')); if (!id) return;
+    var ngay = V(r, ni('ngay')), lsx = V(r, ni('lsx')), khach = V(r, ni('khach')), nhap = V(r, ni('loai')) === 'nhap';
+    var ten = (lsx || 'không LSX') + (khach ? ' · ' + khach : '');
+    var o = cu[id];
+    if (!o) {
+      if (ngay.slice(0, 10) < homNay) return;
+      out.push({ loai: 'lx', tieuDe: (nhap ? 'Lịch nhập mới: ' : 'Lịch xuất mới: ') + ten, noiDung: 'Ngày ' + tbNgayVn_(ngay) + (V(r, ni('cont')) ? ' · cont ' + V(r, ni('cont')) : ''), mo: 'lx', kho: 'LX', khoa: 'lx|moi|' + id });
+      return;
+    }
+    var doi = [];
+    var ngayCu = V(o, oi('ngay')), gioCu = V(o, oi('doLuc')), contCu = V(o, oi('cont'));
+    if (ngayCu.slice(0, 10) !== ngay.slice(0, 10)) doi.push('ngày ' + tbNgayVn_(ngayCu) + ' → ' + tbNgayVn_(ngay));
+    if (gioCu !== V(r, ni('doLuc'))) doi.push('giờ đóng ' + (gioCu || '—') + ' → ' + (V(r, ni('doLuc')) || '—'));
+    if (contCu !== V(r, ni('cont'))) doi.push('cont ' + (contCu || '—') + ' → ' + (V(r, ni('cont')) || '—'));
+    if (doi.length) out.push({ loai: 'lx', tieuDe: (nhap ? 'Đổi lịch nhập: ' : 'Đổi lịch xuất: ') + ten, noiDung: doi.join(' · '), mo: 'lx', kho: 'LX',
+      khoa: 'lx|doi|' + id + '|' + sha256Hex_(doi.join('|')).slice(0, 10) });
+  });
+  if (out.length > 12) return [{ loai: 'lx', tieuDe: 'Lịch xuất nhập hàng: ' + out.length + ' thay đổi', noiDung: out.slice(0, 5).map(function (x) { return x.tieuDe.replace(/^[^:]+: /, ''); }).join(' · ') + '…', mo: 'lx', kho: 'LX', khoa: 'lx|nhieu|' + Date.now() }];
+  return out;
+}
+/** Tồn mới: 1 thông báo / kho, gộp trong TB_GOP_PHUT_ phút. */
+function tbTon_(name, rows) {
+  var k = TB_TON_[name]; if (!k) return [];
+  return [{ loai: 'ton', tieuDe: k[1] + ' vừa cập nhật', noiDung: rows.length + ' dòng · ' + Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'HH:mm dd/MM'), mo: 'ton:' + k[0], kho: k[0], khoa: 'ton|' + k[0], gop: true }];
+}
+/** Phiếu xuất điện thoại: PC đổi trạng thái → báo người tạo. */
+function tbPhieu_(sh, headers, rowNumber, trangThai) {
+  trangThai = String(trangThai || '');
+  if (trangThai !== DA_XU_LY && trangThai.indexOf('Lỗi') !== 0) return null;
+  if (trangThai.indexOf(HUY_PREFIX) === 0 || trangThai === DANG_SUA) return null; // điện thoại tự hủy / đang sửa: không phải PC từ chối
+  var r = sh.getRange(rowNumber, 1, 1, headers.length).getValues()[0], g = function (c) { var i = headers.indexOf(c); return i < 0 ? '' : String(r[i] || '').trim(); };
+  var nguoi = g('nguoiDung'); if (!nguoi) return null;
+  var ma = g('maPhieu') || g('id'), ok = trangThai === DA_XU_LY;
+  return { loai: 'phieu', tieuDe: ok ? 'Phiếu ' + ma + ': PC đã nhận và xử lý' : 'Phiếu ' + ma + ' bị PC từ chối',
+    noiDung: ok ? 'Đã trừ tồn trên máy tính.' : trangThai.replace(/^Lỗi\s*-\s*/, ''), mo: 'phieu', nguoiNhan: nguoi, khoa: 'phieu|' + g('id') + '|' + (ok ? 'ok' : 'loi') };
+}
+
+/** Lệnh pc.nhatKyTk: dòng nhật ký tài khoản (tab NhatKyTaiKhoan) có lúc > sau (chuỗi "yyyy-MM-dd HH:mm:ss" giờ VN), tối đa 200 dòng. */
+function pcNhatKyTk_(sau) {
+  sau = String(sau || '');
+  var t = readTab_(TK_NHAT_KY_), h = t.headers;
+  var rows = t.rows.map(function (r) { var o = {}; h.forEach(function (c, i) { o[c] = r[i] === null || r[i] === undefined ? '' : (r[i] instanceof Date ? Utilities.formatDate(r[i], 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd HH:mm:ss') : String(r[i])); }); return o; })
+    .filter(function (o) { return o.luc && o.luc > sau; });
+  return { ok: true, rows: rows.slice(-200) };
 }

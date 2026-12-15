@@ -54,6 +54,10 @@ jobs:
           for f in $(find www -name "*.js" -not -path "www/lib/*"); do node --check "$f" || { echo "::error file=$f::Lỗi cú pháp — không đăng bản cập nhật"; exit 1; }; done
           echo "OK"
 
+      # ĐT 3.2: chạy Code.gs trên giả lập Apps Script (apps-script/test/gas-mock.js) — kiểm lệnh tk.* tạo / sửa tài khoản dùng chung
+      - name: Kiểm Code.gs (tài khoản dùng chung)
+        run: for t in apps-script/test/*.test.js; do node "$t" || exit 1; done
+
       # update.json = mã bản + danh sách MỌI file của www kèm sha256 (live-update.js tải từng file, kiểm từng file).
       - name: Tạo danh sách file cập nhật (update.json)
         run: |

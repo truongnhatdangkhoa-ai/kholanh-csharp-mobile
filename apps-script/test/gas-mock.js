@@ -23,6 +23,8 @@ function makeSheet(name) {
         getValues() { const out = []; for (let i = 0; i < nr; i++) { const row = []; for (let j = 0; j < nc; j++) { const v = (data[r - 1 + i] || [])[c - 1 + j]; row.push(v == null ? '' : v); } out.push(row); } return out; },
         setValues(v) { for (let i = 0; i < nr; i++) { while (data.length < r + i) data.push([]); const row = data[r - 1 + i]; for (let j = 0; j < nc; j++) { while (row.length < c + j) row.push(''); row[c - 1 + j] = v[i][j]; } } return rg; },
         clearContent() { for (let i = 0; i < nr; i++) { const row = data[r - 1 + i]; if (!row) continue; for (let j = 0; j < nc; j++) if (row.length >= c + j) row[c - 1 + j] = ''; } return rg; },
+        getValue() { return rg.getValues()[0][0]; },
+        setValue(v) { return rg.setValues([[v]]); },
         setNumberFormat() { return rg; }, setFontWeight() { return rg; },
       };
       return rg;

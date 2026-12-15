@@ -25,7 +25,7 @@
   // Tăng mỗi lần sửa app.js — hiện ở cuối Cài đặt để kiểm tra điện thoại đang chạy đúng bản chưa.
   // ĐÁNH SỐ LẠI TỪ 1.1 (30/09/2026, trước đó 3.x) — tăng mỗi lần phát hành; nhớ đổi cả ?v= trong index.html
   // và "version" trong package.json (GitHub Actions lấy số đó làm versionName của APK).
-  const APP_VERSION = '3.2 (15/12/2026)';
+  const APP_VERSION = '3.3 (15/12/2026)';
   const PAGE = 50;
 
   // Tên cột — PHẢI khớp tab TonKho_M02 (M2_PUSH_COLUMNS trong main.js của app PC).
@@ -3969,6 +3969,7 @@
       ${first ? '' : '</details>'}
       ${first || !state.me || state.me.admin ? '' : `<button type="button" class="btn btn-ghost" id="cfgPw">🔑 Đổi mật khẩu</button>`}
       ${first || !canManage() ? '' : `<button type="button" class="btn btn-ghost" id="cfgUsers">👥 ${canTk() ? 'Tài khoản &amp; phân quyền' : 'Quản lý người dùng &amp; phân quyền'}</button>`}
+      ${first || !tb.ok ? '' : tbSettingsHtml()}
       ${first ? '' : '<h3 class="st-sec">Hiển thị</h3>'}
       <div class="field theme-field"><span>Giao diện</span>
         <div class="segmented three" role="group" aria-label="Chế độ giao diện">
@@ -4019,6 +4020,8 @@
         return;
       }
       if (e.target.id === 'cfgUsers') { if (canTk()) openAccounts(); else openUserAdmin(); return; }
+      if (e.target.dataset && e.target.dataset.tbOn) { tbSetOn(e.target.dataset.tbOn, e.target.checked); return; }
+      if (e.target.id === 'tbSys') { tbSetSys(e.target.checked); return; }
       if (e.target.id === 'cfgLogout') {
         if (!confirm('Đăng xuất tài khoản này trên điện thoại? Số liệu đã lưu trên máy vẫn giữ.')) return;
         state.cfg = Object.assign({}, state.cfg, { token: '' }); save(LS_CFG, state.cfg);
@@ -4109,6 +4112,109 @@
     };
   }
 
+
+  // ------------------------------------------------------------------ ĐT 3.3: TRUNG TÂM THÔNG BÁO (lệnh 'thongBao' của Web App, bước A)
+  // App hỏi khi mở + mỗi 2 phút khi đang mở màn hình. Chuông góc trên + số chưa đọc; chạm 1 thông báo → mở đúng màn hình.
+  // Đã đọc (mốc thời gian) và bật / tắt từng loại lưu trên máy này. APK có gói @capacitor/local-notifications → hiện thêm thông báo hệ thống.
+  const TB_LOAI = [ // [loại, tên, biểu tượng, mặc định bật, ai có]
+    ['lx', 'Lịch xuất nhập hàng mới / đổi', '📅', true, () => !state.me || (state.me.kho || []).includes('LX')],
+    ['phieu', 'Phiếu xuất của tôi: PC nhận / từ chối', '🧾', true, () => !!state.me],
+    ['xe', 'Thư «Thông tin xe» mới, chờ duyệt', '🚚', true, () => tbLv() >= 3],
+    ['ton', 'PC vừa đẩy số tồn mới', '📦', false, () => true],
+    ['troly', 'Trợ lý PC báo lỗi đỏ', '⚠️', true, () => tbLv() >= 4]
+  ];
+  const LS_TB = 'klanan.tb.v1', LS_TB_ON = 'klanan.tbOn';
+  const tb = Object.assign({ items: [], seen: '', ok: false, at: 0 }, load(LS_TB, {}));
+  const tbLv = () => (!state.me ? 5 : (state.me.lv || ({ xem: 1, xuat: 2, quanly: 3, quantri: 4 }[state.me.vaiTro] || 1)));
+  const tbOn = (loai) => { const m = load(LS_TB_ON, {}); if (loai in m) return !!m[loai]; const d = TB_LOAI.find((x) => x[0] === loai); return d ? d[3] : true; };
+  const tbMine = () => TB_LOAI.filter((x) => x[4]());
+  const tbShown = () => tb.items.filter((x) => tbOn(x.loai));
+  const tbUnread = () => tbShown().filter((x) => x.luc > tb.seen);
+  const tbSave = () => save(LS_TB, { items: tb.items.slice(0, 80), seen: tb.seen, ok: tb.ok });
+  const tbNotifier = () => window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+  function tbAgo(iso) {
+    const t = Date.parse(iso); if (!t) return '';
+    const m = Math.round((Date.now() - t) / 60000);
+    if (m < 1) return 'vừa xong'; if (m < 60) return m + ' phút trước'; if (m < 24 * 60) return Math.round(m / 60) + ' giờ trước';
+    const d = new Date(t); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+  function paintBell() {
+    const b = $('bellBtn'), n = $('bellN'); if (!b) return;
+    b.hidden = !tb.ok || !cfgOk();
+    const k = tbUnread().length;
+    n.hidden = !k; n.textContent = k > 99 ? '99+' : String(k);
+    b.setAttribute('aria-label', k ? `Thông báo — ${k} chưa đọc` : 'Thông báo');
+  }
+  async function tbFetch() {
+    if (!cfgOk() || tbFetch.busy) return;
+    tbFetch.busy = true;
+    try {
+      const r = await api('thongBao', { readOnly: true });
+      const before = new Set(tb.items.map((x) => x.id)), first = !tb.ok;
+      tb.items = r.items || []; tb.ok = true; tb.at = Date.now();
+      if (first && !tb.seen) tb.seen = tb.items.length ? tb.items[0].luc : ''; // lần đầu bật: không dồn cả 14 ngày thành "chưa đọc"
+      const fresh = first ? [] : tbUnread().filter((x) => !before.has(x.id));
+      tbSave(); paintBell();
+      if (fresh.length) tbSystem(fresh);
+      if (!$('sheet').hidden && $('sheetBody').querySelector('[data-tb-list]')) openTb();
+    } catch (e) {
+      if (/Không có chức năng/.test(e.message)) { tb.ok = false; tbSave(); paintBell(); } // Code.gs chưa cập nhật → ẩn chuông
+    } finally { tbFetch.busy = false; }
+  }
+  function tbSystem(list) {
+    const N = tbNotifier(); if (!N || !load('klanan.tbSys', true)) return;
+    try {
+      N.schedule({ notifications: list.slice(0, 5).map((x, i) => ({ id: (Date.now() % 1e9) + i, title: x.tieuDe, body: x.noiDung || '', extra: { mo: x.mo || '' } })) }).catch(() => {});
+    } catch (e) { /* máy không cho hiện thông báo: bỏ qua */ }
+  }
+  function tbGo(mo) {
+    closeSheet();
+    mo = String(mo || '');
+    const scrollTo = (id) => setTimeout(() => { const el = $(id); if (el && !el.hidden) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 250);
+    if (mo === 'lx') { switchTab('home'); scrollTo('homeLx'); return; }
+    if (mo === 'phieu') { switchTab('home'); scrollTo('homePhieuWrap'); return; }
+    if (mo === 'ton:M01') { selectKho('m01'); return; }
+    if (mo === 'ton:M02') { selectKho('m02'); return; }
+    if (mo === 'ton:M01VT') { selectKho('vitri'); return; }
+    if (mo === 'ton:KK') { if (tabOk('kk')) switchTab('kk'); return; }
+  }
+  function openTb() {
+    const list = tbShown(), seen = tb.seen;
+    const off = tbMine().filter((x) => !tbOn(x[0])).length;
+    openSheet(`<div class="st-head"><button type="button" class="st-back" data-close aria-label="Đóng">‹</button><h2>Thông báo</h2></div>
+      <div data-tb-list>${list.length ? list.map((x) => {
+        const L = TB_LOAI.find((y) => y[0] === x.loai) || ['', '', '🔔'];
+        return `<button type="button" class="tb-item${x.luc > seen ? ' is-new' : ''}" data-tb="${esc(x.id)}"><span class="tb-ic" aria-hidden="true">${L[2]}</span><span class="tb-tx"><b>${esc(x.tieuDe)}</b>${x.noiDung ? `<small>${esc(x.noiDung)}</small>` : ''}<i>${esc(tbAgo(x.luc))}</i></span></button>`;
+      }).join('') : '<p class="lead tb-empty">Chưa có thông báo nào trong 14 ngày qua.</p>'}</div>
+      <p class="lead tb-foot">${off ? `Đang tắt ${off} loại thông báo — ` : ''}Bật / tắt từng loại ở Cài đặt › Thông báo.</p>
+      <button type="button" class="btn btn-ghost" data-tb-cfg>Cài đặt thông báo</button>`);
+    $('sheet').classList.add('is-page');
+    if (list.length && list[0].luc > tb.seen) { tb.seen = list[0].luc; tbSave(); paintBell(); }
+    $('sheetBody').onclick = (e) => {
+      if (e.target.closest('[data-close]')) { closeSheet(); return; }
+      if (e.target.closest('[data-tb-cfg]')) { openSettings(false); setTimeout(() => { const s = $('tbSec'); if (s) s.scrollIntoView({ block: 'start' }); }, 80); return; }
+      const it = e.target.closest('[data-tb]'); if (!it) return;
+      const x = tb.items.find((y) => y.id === it.dataset.tb); if (x) tbGo(x.mo);
+    };
+  }
+  function tbSettingsHtml() {
+    const N = tbNotifier();
+    return `<h3 class="st-sec" id="tbSec">Thông báo</h3>
+      <div class="ua-kho tb-cfg">${tbMine().map(([k, l, ic]) => `<label><input type="checkbox" data-tb-on="${k}"${tbOn(k) ? ' checked' : ''}> ${ic} ${esc(l)}</label>`).join('')}
+      ${N ? `<label><input type="checkbox" id="tbSys"${load('klanan.tbSys', true) ? ' checked' : ''}> 🔔 Hiện cả thông báo của điện thoại (khi app đang mở / chạy nền)</label>` : ''}</div>
+      <p class="lead tb-note">App hỏi thông báo mới mỗi 2 phút khi đang mở. Muốn báo cả khi đã tắt app thì cần làm thêm bước đẩy thông báo (chưa làm).</p>`;
+  }
+  function tbSetOn(loai, on) { const m = load(LS_TB_ON, {}); m[loai] = !!on; save(LS_TB_ON, m); paintBell(); }
+  async function tbSetSys(on) {
+    save('klanan.tbSys', !!on);
+    const N = tbNotifier();
+    if (on && N) { try { const p = await N.requestPermissions(); if (p && p.display === 'denied') toast('Điện thoại đang chặn thông báo của app — bật ở Cài đặt của điện thoại.', true); } catch (e) { /* bỏ qua */ } }
+  }
+  $('bellBtn').addEventListener('click', () => { if (Date.now() - tb.at > 30000) tbFetch(); openTb(); });
+  setTimeout(() => { paintBell(); tbFetch(); }, 2500);
+  setInterval(() => { if (!document.hidden) tbFetch(); }, 120000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - tb.at > 60000) tbFetch(); });
+  { const N = tbNotifier(); if (N && N.addListener) N.addListener('localNotificationActionPerformed', (a) => { const mo = a && a.notification && a.notification.extra && a.notification.extra.mo; if (mo) tbGo(mo); }); }
 
   // ------------------------------------------------------------------ quản lý người dùng (lệnh pq.* của Web App)
   // 3.1 (PC 7.43): ĐẦY ĐỦ như app PC — 4 vai trò, kho điện thoại + module PC từng người, cấp bậc (không xem mã / sửa / xóa người cùng cấp hoặc cao hơn),

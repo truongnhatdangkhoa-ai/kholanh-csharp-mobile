@@ -1144,3 +1144,20 @@ body.has-totalbar .multibar { bottom: calc(var(--tabbar-h) + var(--safe-bottom) 
 .kk-lan li { background: var(--muted-bg); border-radius: 10px; padding: 7px 12px; font-size: calc(13px * var(--fs, 1)); }
 .kk-other { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .kk-other .kk-vt { display: inline-block; padding: 4px 10px; border-radius: 8px; background: var(--cobalt-soft); color: var(--cobalt); font-weight: 600; font-size: calc(13px * var(--fs, 1)); }
+
+/* ĐT 3.2 — Tài khoản dùng chung PC + điện thoại (openAccounts) */
+.tk-find { margin-bottom: 10px; }
+.tk-n { display: inline-block; min-width: 22px; padding: 0 7px; margin-left: 4px; border-radius: 999px; background: var(--chip-bg); color: var(--muted); font-size: calc(12px * var(--fs, 1)); font-weight: 600; text-align: center; }
+.tk-note { margin: -4px 0 10px; font-size: calc(13px * var(--fs, 1)); }
+.tk-pc { font-weight: 600; color: var(--ink); }
+.tk-pc-admin { color: var(--red); }
+.tk-pc-manager { color: var(--cobalt); }
+.tk-mode { margin: 0 0 10px; }
+.tk-perm { margin: 0 0 14px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--paper); overflow: hidden; }
+.tk-grp > b { display: block; padding: 8px 12px; background: var(--muted-bg); color: var(--muted); font-size: calc(12px * var(--fs, 1)); text-transform: uppercase; letter-spacing: .04em; }
+.tk-it { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 4px 12px; border-top: 1px solid var(--line); }
+.tk-grp > b + .tk-it { border-top: 0; }
+.tk-it > span { flex: 1; min-width: 0; font-size: calc(15px * var(--fs, 1)); color: var(--ink); }
+.tk-it select { flex: 0 0 auto; width: 9.5em; min-height: 38px; padding: 6px 8px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--field-bg); color: var(--ink); font-size: calc(14px * var(--fs, 1)); }
+.tk-it select:disabled { background: var(--muted-bg); color: var(--muted); opacity: 1; }
+.tk-it.is-off > span { color: var(--muted); }

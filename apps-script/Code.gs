@@ -151,7 +151,7 @@ var M2 = { maHang: 'Mã hàng', tenHang: 'Tên hàng', soLo: 'Số lô', size: '
 function doGet(e) {
   var q = (e && e.parameter) || {};
   // PC 1.110: mở đường dẫn /exec bằng trình duyệt để biết Google đang chạy bản Code.gs nào (dán xong mà vẫn bản cũ = chưa Triển khai › Phiên bản mới).
-  return json_({ ok: true, app: 'Kho Lạnh An An', banCodeGs: 'PC-1.405', dangNhapMayMoi: true, message: 'Web App đang chạy. Ứng dụng điện thoại gọi bằng POST.' });
+  return json_({ ok: true, app: 'Kho Lạnh An An', banCodeGs: 'DT-3.2', dangNhapMayMoi: true, message: 'Web App đang chạy. Ứng dụng điện thoại gọi bằng POST.' });
 }
 
 // PC 1.65 — CHẶN DÒ MÃ PC_TOKEN: link Web App công khai (GitHub Pages) nên ai cũng gửi thử mã được. Sai quá PC_FAIL_MAX lần trong
@@ -208,6 +208,7 @@ function doPost(e) {
     }
     // Thêm nhanh / chuyển ngày Lịch xuất nhập hàng từ điện thoại: CHỈ Quản lý trở lên (và phải có quyền xem lịch 'LX').
     if (action === 'lichXuatGui' && !user.quanLy) return forbid_('Chỉ tài khoản Quản lý trở lên mới thêm / chuyển được lịch xuất nhập hàng.');
+    if (action.indexOf('tk.') === 0 && userLv_(user) < 4) return forbid_('Chỉ tài khoản Quản trị trở lên mới tạo / sửa được tài khoản.');
     if (action.indexOf('pq.') === 0 && !pqAllowed_(user)) return forbid_('Chỉ tài khoản Quản trị, hoặc Quản lý được cấp quyền Tài khoản, mới quản lý được người dùng.');
     if (action === 'taoPhieu' && req.phieu) {
       var mod = MODULES.indexOf(req.phieu.module) >= 0 ? req.phieu.module : 'M02';
@@ -220,13 +221,18 @@ function doPost(e) {
     switch (action) {
       case 'ping': return json_({ ok: true, meta: getMeta_() });
       // Điện thoại hỏi "tôi là ai, được làm gì" — để ẩn kho / nút không có quyền.
-      case 'toi': return json_({ ok: true, user: { admin: !!user.admin, quanTri: !!user.quanTri, quanLy: !!user.quanLy, vaiTro: user.vaiTro || (user.admin ? 'quantri' : 'xem'), ten: user.ten, hienThi: user.hienThi || user.ten, quyen: user.quyen, kho: user.kho, pc: user.pc || [], canPq: pqAllowed_(user) } });
+      case 'toi': return json_({ ok: true, user: { admin: !!user.admin, quanTri: !!user.quanTri, quanLy: !!user.quanLy, vaiTro: user.vaiTro || (user.admin ? 'quantri' : 'xem'), ten: user.ten, hienThi: user.hienThi || user.ten, quyen: user.quyen, kho: user.kho, pc: user.pc || [], canPq: pqAllowed_(user), canTk: userLv_(user) >= 4 && !!props.getProperty('TK_MA_DOC') } });
       // Quản lý người dùng ngay trên điện thoại (chỉ Quản trị / APP_TOKEN chung) — ghi thẳng tab PhanQuyen.
       case 'pq.list': return json_(pqList_(user));
       case 'pq.luu': return json_(pqSave_(user, req.u));
       case 'pq.xoa': return json_(pqDelete_(user, req.ten));
       // Tự đổi mật khẩu của CHÍNH MÌNH (mọi tài khoản riêng, không cần quyền Quản trị) — xem pqSelfPassword_.
       case 'doiMa': return json_(pqSelfPassword_(user, req.matKhauMoi));
+      // ĐT 3.2: tài khoản dùng chung PC + điện thoại (chỉ Quản trị trở lên) — xem phần cuối file.
+      case 'tk.list': return json_(tkDtList_(user));
+      case 'tk.luu': return json_(tkDtSave_(user, req.u, !!req.moi));
+      case 'tk.matKhau': return json_(tkDtMatKhau_(user, req.ten, req.matKhau));
+      case 'tk.xoa': return json_(tkDtXoa_(user, req.ten));
       // Câu hỏi "nhẹ" lúc mở app: mốc PC đẩy từng bảng + số đang chờ — điện thoại dùng dữ liệu đã
       // lưu trên máy, chỉ tải lại bảng nào PC vừa cập nhật.
       case 'trangThai': return json_({ ok: true, meta: getMeta_(), pending: pendingByKey_() });
@@ -700,6 +706,11 @@ function pqDelete_(me, ten) {
 function pqSelfPassword_(me, moi) {
   if (me.admin) throw new Error('Đang dùng mã chung của app — không đổi được ở đây. Nhờ người quản lý tạo tài khoản riêng.');
   if (isAdminTen_(me.ten)) throw new Error('Tài khoản admin chỉ đổi mã được trên máy PC (Cài đặt › Tài khoản).');
+  // ĐT 3.2: tài khoản dùng chung với PC (có dòng ở tab TaiKhoan) → đổi cả mật khẩu PC (PBKDF2), cùng luật PC (≥ 6 ký tự).
+  if (PropertiesService.getScriptProperties().getProperty('TK_MA_DOC')) {
+    var tkRows = tkRead_(tkTab_()), tkI = tkTimTk_(tkRows, String(me.ten || ''));
+    if (tkI >= 0) return tkDoiMaChung_(me, tkRows[tkI], moi);
+  }
   var token = String(moi || '').trim();
   if (token.length < 8 || token.length > 64 || !PQ_TOKEN_OK_.test(token)) throw new Error('Mật khẩu mới chỉ gồm chữ không dấu, số và - _ . @ # ! (8–64 ký tự, không dấu cách).');
   var props = PropertiesService.getScriptProperties();
@@ -1979,4 +1990,290 @@ function dnPbkdf2_(pw, salt, vong, dkLen) {
     out = out.concat(dnWordsToBytes_(t));
   }
   return out.slice(0, dkLen);
+}
+
+// ============================================================================================
+// ĐT 3.2 (15/12/2026) — TẠO / SỬA TÀI KHOẢN DÙNG CHUNG PC + ĐIỆN THOẠI NGAY TRÊN ĐIỆN THOẠI
+// Người dùng chốt: chỉ Quản trị trở lên (cấp 4–5) được dùng; tài khoản tạo ở đây đăng nhập được cả PC lẫn điện thoại, như tạo trên PC.
+//   - Tab TaiKhoan (của app PC): mật khẩu → PBKDF2-HMAC-SHA256 100 000 vòng, muối 16 byte ngẫu nhiên, ghi "h:<hex>" (đúng dạng
+//     AccountSyncService.ToRow của PC; PC tự tải về khi đăng nhập). Quyền PC = JSON {mục: mức} của Perm.Items (rỗng = theo vai trò).
+//   - Tab PhanQuyen (điện thoại): tokenHash = sha256(mật khẩu), maTruyCap để TRỐNG (không lưu mật khẩu dạng chữ), vai trò + kho điện thoại.
+//     App PC (≥ 1.431) thấy dòng PhanQuyen mới hơn lần sửa quyền điện thoại trên PC thì giữ dòng này, không ghi đè.
+//   - Tài khoản Quản trị PC (vai_tro admin) và tài khoản "admin": chỉ sửa trên PC. Không tạo được Quản trị PC từ điện thoại.
+//   - Mọi thay đổi ghi nhật ký tab NhatKyTaiKhoan (lúc, người làm, việc, tài khoản, chi tiết — không có mật khẩu).
+// Lệnh: tk.list · tk.luu {u, moi} · tk.matKhau {ten, matKhau} · tk.xoa {ten}
+// ============================================================================================
+var TK_NHAT_KY_ = 'NhatKyTaiKhoan';
+var TK_TEN_OK_ = /^[A-Za-z0-9._-]{3,40}$/;
+// Mục quyền PC — PHẢI khớp Perm.Items (kholanh-csharp/src/KhoLanh.Core/Models/Permissions.cs): [mã, tên, nhóm, các mức]
+var TK_PERM_ = [
+  ['lx', 'Tổng quan · Lịch xuất', 'Tổng quan', ['xem', 'sua']],
+  ['m6', 'Nhập kiểm kê', 'Nhập liệu', ['xem', 'xuat', 'sua']],
+  ['m1', 'Tồn kho An An', 'Tồn kho gốc', ['xem', 'xuat', 'sua']],
+  ['m2', 'Tồn kho gửi', 'Tồn kho gốc', ['xem', 'xuat', 'sua']],
+  ['dkpl', 'Điều kiện phân loại', 'Tồn kho gốc', ['xem', 'sua']],
+  ['m7', 'Tồn vị trí', 'Tồn kho gốc', ['xem', 'xuat', 'sua']],
+  ['m1vtb', 'Vị Trí Bột', 'Tồn kho gốc', ['xem', 'sua']],
+  ['m3sk', 'NXT Bột/Sốt (Sổ kho)', 'Tồn kho gốc', ['xem', 'xuat', 'sua']],
+  ['m8', 'Sơ đồ kho', 'Tồn kho gốc', ['xem', 'xuat', 'sua']],
+  ['m13', 'Phiếu xuất kho', 'Tồn kho gốc', ['xem', 'xuat', 'sua']],
+  ['m4', 'Báo cáo rã đông', 'Chức năng', ['xem', 'xuat', 'sua']],
+  ['m5', 'Đối chiếu hàng ngày', 'Chức năng', ['xem', 'xuat', 'sua']],
+  ['m9', 'Kiểm kê', 'Chức năng', ['xem', 'xuat', 'sua']],
+  ['m7ck', 'Số liệu cuối kỳ', 'Chức năng', ['xem', 'xuat', 'sua']],
+  ['m12', 'In chứng từ kho', 'Chức năng', ['xem', 'xuat', 'sua']],
+  ['m10', 'Kết quả kháng sinh', 'Chức năng', ['xem', 'xuat', 'sua']],
+  ['m24cc', 'Chấm công', 'Chức năng', ['xem', 'xuat', 'sua']],
+  ['m25gc', 'Gia công', 'Chức năng', ['xem', 'xuat', 'sua']],
+  ['m3', 'Tổng hợp', 'Chức năng', ['xem', 'xuat', 'sua']],
+  ['m3dm', 'Danh mục mã hàng', 'Chức năng', ['xem', 'xuat', 'sua']],
+  ['m14', 'Container 3D', 'Công cụ', ['xem', 'xuat', 'sua']],
+  ['m21', 'Xử lý PDF & Excel', 'Công cụ', ['sua']],
+  ['m22', 'So sánh & Tra cứu bảng', 'Công cụ', ['sua']],
+  ['m15', 'Scan tài liệu', 'Công cụ', ['sua']],
+  ['m19', 'Lưu trữ cá nhân', 'Công cụ', ['sua']],
+  ['hengio', 'Hẹn giờ tắt máy', 'Công cụ', ['sua']],
+  ['backup', 'Sao lưu và cài đặt', 'Hệ thống', ['sua']],
+  ['khoiphuc', 'Khôi phục dữ liệu', 'Hệ thống', ['sua']],
+  ['audit', 'Nhật ký thao tác', 'Hệ thống', ['xem']],
+  ['taikhoan', 'Tạo / sửa tài khoản', 'Hệ thống', ['sua']],
+  ['phone', 'Đồng bộ điện thoại', 'Hệ thống', ['sua']],
+  ['m11', 'Phiếu xuất hệ thống', 'Hệ thống', ['xem', 'xuat']]
+];
+var TK_VAI_TRO_ = { admin: 'Quản trị', manager: 'Quản lý', staff: 'Nhân viên' };
+
+/** Quyền mặc định theo vai trò — GIỐNG Perm.Defaults của PC. */
+function tkMacDinh_(role) {
+  var d = {};
+  TK_PERM_.forEach(function (i) { d[i[0]] = i[3][i[3].length - 1]; });
+  d.khoiphuc = ''; d.hengio = ''; d.dkpl = 'xem'; d.taikhoan = '';
+  if (role === 'staff') {
+    d.backup = ''; d.audit = ''; d.phone = ''; d.m24cc = '';
+    ['m1', 'm2', 'm7', 'm8', 'm3', 'm3dm', 'm4', 'm5', 'm9', 'm7ck', 'm10', 'm11', 'm12', 'm13'].forEach(function (k) { d[k] = 'xuat'; });
+  }
+  return d;
+}
+/** {mục: mức} hợp lệ (bỏ mục lạ / mức không có) — như Perm.Parse; trả null khi không phải object. */
+function tkQuyenSach_(q) {
+  if (!q || typeof q !== 'object') return null;
+  var out = {};
+  TK_PERM_.forEach(function (i) {
+    if (!Object.prototype.hasOwnProperty.call(q, i[0])) return;
+    var v = String(q[i[0]] || '');
+    if (v === '' || i[3].indexOf(v) >= 0) out[i[0]] = v;
+  });
+  return out;
+}
+function tkQuyenDoc_(s) { try { return s ? tkQuyenSach_(JSON.parse(s)) : null; } catch (e) { return null; } }
+function tkHex_(bytes) { return bytes.map(function (b) { var v = (b & 255).toString(16); return v.length < 2 ? '0' + v : v; }).join(''); }
+function tkMuoi_() {
+  var seed = Utilities.getUuid() + Utilities.getUuid() + new Date().getTime() + Math.random();
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, seed, Utilities.Charset.UTF_8).slice(0, 16).map(function (b) { return b & 255; });
+}
+/** Mật khẩu → { bam, muoi } dạng "h:hex" (PBKDF2 như AuthService.Hash của PC) + sha256 cho điện thoại. */
+function tkBam_(mk) {
+  var muoi = tkMuoi_();
+  return { bam: 'h:' + tkHex_(dnPbkdf2_(dnUtf8_(mk), muoi, DN_VONG, 32)), muoi: 'h:' + tkHex_(muoi), dt: sha256Hex_(mk) };
+}
+function tkKiemMk_(mk) {
+  mk = String(mk || '');
+  if (mk.length < 6) throw new Error('Mật khẩu cần ít nhất 6 ký tự.');
+  if (mk.length > 64) throw new Error('Mật khẩu tối đa 64 ký tự.');
+  if (mk !== mk.trim()) throw new Error('Mật khẩu không được có dấu cách ở đầu / cuối.');
+  return mk;
+}
+function tkCan_(me) {
+  if (userLv_(me) < 4) throw new Error('Chỉ tài khoản Quản trị trở lên mới tạo / sửa được tài khoản.');
+  if (!PropertiesService.getScriptProperties().getProperty('TK_MA_DOC')) throw new Error('Google Sheet chưa bật tài khoản dùng chung — bật ở máy PC Quản trị (Kết nối › Tài khoản dùng chung) trước.');
+}
+function tkTen_(s) { return String(s || '').replace(/^'/, '').trim(); }
+function tkGio_() { return Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd HH:mm:ss'); }
+function tkNguoi_(me) { return me.admin ? 'mã chung' : (me.ten || '?'); }
+function tkGhiNhatKy_(me, viec, ten, chiTiet) {
+  try {
+    var sh = ss_().getSheetByName(TK_NHAT_KY_);
+    if (!sh) { sh = ss_().insertSheet(TK_NHAT_KY_); sh.getRange(1, 1, 1, 5).setValues([['luc', 'nguoi', 'viec', 'taiKhoan', 'chiTiet']]).setFontWeight('bold'); sh.setFrozenRows(1); }
+    sh.appendRow([tkGio_(), 'Điện thoại · ' + tkNguoi_(me), viec, ten, String(chiTiet || '').slice(0, 500)]);
+  } catch (e) { /* nhật ký lỗi không chặn việc chính */ }
+}
+/** Người gọi có sửa được tài khoản này không (cùng luật pqCanTouch_ + chặn Quản trị PC / admin). Trả lý do khi không được. */
+function tkKhongSua_(me, tk, pq) {
+  if (isAdminTen_(tkTen_(tk.username))) return 'Tài khoản admin chỉ sửa trên máy PC.';
+  if (tkTen_(tk.vai_tro) === 'admin') return 'Tài khoản Quản trị PC chỉ sửa trên máy PC.';
+  if (pq && !pqCanTouch_(me, pq)) return 'Tài khoản Quản trị điện thoại khác — chỉ admin sửa được.';
+  return '';
+}
+function tkTimPq_(list, ten) { ten = ten.toLowerCase(); for (var i = 0; i < list.length; i++) if (list[i].ten.toLowerCase() === ten) return i; return -1; }
+function tkTimTk_(rows, ten) { ten = ten.toLowerCase(); for (var i = 0; i < rows.length; i++) if (tkTen_(rows[i].username).toLowerCase() === ten) return i; return -1; }
+
+function tkDtList_(me) {
+  tkCan_(me);
+  var rows = tkRead_(tkTab_()).filter(function (o) { return tkTen_(o.username).charAt(0) !== '#'; });
+  var pq = pqRead_(), seen = {};
+  var users = rows.map(function (o) {
+    var ten = tkTen_(o.username), i = tkTimPq_(pq, ten), p = i >= 0 ? pq[i] : null;
+    seen[ten.toLowerCase()] = 1;
+    var kho = p ? p.kho.split(',').map(function (x) { return x.trim(); }).filter(function (x) { return ALL_KHO.indexOf(x) >= 0; }) : [];
+    var role = p ? pqRowRole_(p) : 'xem';
+    if (role === 'quantri' && !kho.length) kho = ALL_KHO.slice();
+    return {
+      ten: ten, hoTen: tkTen_(o.ho_ten), vaiTro: tkTen_(o.vai_tro), dangDung: tkTen_(o.dang_dung) === '1',
+      quyen: tkQuyenDoc_(tkTen_(o.quyen)), email: tkTen_(o.email_google), capNhat: tkTen_(o.cap_nhat_luc), capNhatBoi: tkTen_(o.cap_nhat_boi),
+      khongSua: tkKhongSua_(me, o, p),
+      dt: { co: !!p, bat: !!p && p.trangThai === 'Bật', quyen: role, kho: kho, coMk: !!(p && p.tokenHash) }
+    };
+  });
+  var seeAdmin = !!(me.admin || isAdminTen_(me.ten));
+  var chiDt = pq.filter(function (p) { return !seen[p.ten.toLowerCase()] && (seeAdmin || !isAdminTen_(p.ten)); })
+    .map(function (p) { return { ten: p.ten, tenHienThi: p.tenHienThi || p.ten, quyen: pqRowRole_(p), bat: p.trangThai === 'Bật' }; });
+  return { ok: true, me: { lv: userLv_(me), ten: me.ten || '' }, items: TK_PERM_, vaiTro: TK_VAI_TRO_,
+    macDinh: { staff: tkMacDinh_('staff'), manager: tkMacDinh_('manager') }, users: users, chiDt: chiDt };
+}
+
+/**
+ * u: { ten, hoTen, vaiTro: 'staff'|'manager', dangDung, quyen: {mục: mức} | null (= theo vai trò), email, matKhau (bắt buộc khi tạo),
+ *      dt: { bat, quyen: 'xem'|'xuat'|'quanly'|'quantri', kho: [...] } }. moi = true: tạo mới (tên đã có → báo lỗi).
+ */
+function tkDtSave_(me, u, moi) {
+  tkCan_(me);
+  u = u || {};
+  var ten = String(u.ten || '').trim();
+  if (!TK_TEN_OK_.test(ten)) throw new Error('Tên đăng nhập: 3–40 ký tự, chỉ chữ không dấu, số và . _ - (không dấu cách).');
+  if (isAdminTen_(ten)) throw new Error('Tài khoản admin chỉ sửa trên máy PC.');
+  var vaiTro = u.vaiTro === 'manager' ? 'manager' : (u.vaiTro === 'staff' ? 'staff' : '');
+  if (!vaiTro) throw new Error(u.vaiTro === 'admin' ? 'Tài khoản Quản trị PC chỉ tạo / sửa trên máy PC.' : 'Chọn vai trò Nhân viên hoặc Quản lý.');
+  var hoTen = String(u.hoTen || '').trim().slice(0, 60);
+  if (!hoTen) throw new Error('Nhập họ tên.');
+  var dangDung = u.dangDung !== false;
+  var quyen = u.quyen === null || u.quyen === undefined ? null : tkQuyenSach_(u.quyen);
+  var email = String(u.email || '').trim().toLowerCase();
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Email Google không hợp lệ.');
+  var dt = u.dt || {};
+  var dtQuyen = (dt.quyen === 'quantri' || dt.quyen === 'quanly' || dt.quyen === 'xuat') ? dt.quyen : 'xem';
+  var dtKho = (Array.isArray(dt.kho) ? dt.kho : []).filter(function (k, i, a) { return ALL_KHO.indexOf(k) >= 0 && a.indexOf(k) === i; });
+  var dtBat = dt.bat !== false;
+  var mk = u.matKhau ? tkKiemMk_(u.matKhau) : '';
+  if (moi && !mk) throw new Error('Nhập mật khẩu cho tài khoản mới.');
+  if (pqIsSelf_(me, ten) && (!dangDung || !dtBat)) throw new Error('Không thể tự khóa tài khoản của chính mình.');
+  var bam = mk ? tkBam_(mk) : null;   // PBKDF2 tính trước khi giữ khóa Sheet (vài giây)
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('Sheet đang bận, thử lại sau.');
+  var viec;
+  try {
+    var sh = tkTab_(), rows = tkRead_(sh), pq = pqRead_();
+    var ti = tkTimTk_(rows, ten), pi = tkTimPq_(pq, ten);
+    var cur = ti >= 0 ? rows[ti] : null, p = pi >= 0 ? pq[pi] : null;
+    if (moi && cur) throw new Error('Tên đăng nhập "' + ten + '" đã có.');
+    if (moi && p) throw new Error('Tên "' + ten + '" đang là tài khoản riêng điện thoại — chọn tên khác.');
+    if (!moi && !cur) throw new Error('Không tìm thấy tài khoản "' + ten + '".');
+    if (cur) { var ly = tkKhongSua_(me, cur, p); if (ly) throw new Error(ly); ten = tkTen_(cur.username); }
+    if (dtQuyen === 'quantri' && userLv_(me) < 5 && !(p && pqRowRole_(p) === 'quantri')) throw new Error('Chỉ tài khoản admin mới cấp được vai trò Quản trị trên điện thoại.');
+    if (dtBat && dtQuyen === 'quantri' && !dtKho.length) dtKho = ALL_KHO.slice();
+    if (bam) pq.forEach(function (o, i) {
+      if (i !== pi && o.trangThai === 'Bật' && String(o.tokenHash).toLowerCase() === bam.dt) throw new Error('Mật khẩu này không dùng được (trùng người khác trên điện thoại) — chọn mật khẩu khác.');
+    });
+    if (email) rows.forEach(function (o, i) { if (i !== ti && tkTen_(o.email_google).toLowerCase() === email) throw new Error('Email ' + email + ' đã gán cho tài khoản ' + tkTen_(o.username) + '.'); });
+    tkSave_(sh, {
+      username: ten, ho_ten: hoTen, vai_tro: vaiTro, dang_dung: dangDung ? '1' : '0',
+      quyen: quyen ? JSON.stringify(quyen) : '',
+      mat_khau_bam: bam ? bam.bam : tkTen_(cur.mat_khau_bam), muoi: bam ? bam.muoi : tkTen_(cur.muoi),
+      cap_nhat_luc: tkGio_(), cap_nhat_boi: 'Điện thoại · ' + tkNguoi_(me), email_google: email
+    });
+    var row = {
+      tokenHash: bam ? bam.dt : (p ? p.tokenHash : ''), ten: ten, tenHienThi: hoTen, quyen: dtQuyen, kho: dtKho.join(','),
+      trangThai: dangDung && dtBat ? 'Bật' : 'Tắt', capNhat: new Date().toISOString(), maTruyCap: '',
+      pcModules: p ? p.pcModules : '', email: email
+    };
+    if (pi >= 0) pq[pi] = row; else pq.push(row);
+    pqWrite_(pq);
+    viec = moi ? 'Tạo tài khoản' : 'Sửa tài khoản';
+    var chiTiet = TK_VAI_TRO_[vaiTro] + (quyen ? ' (quyền riêng)' : ' (theo vai trò)') + (dangDung ? '' : ' · KHÓA')
+      + ' · điện thoại: ' + (dtBat ? dtQuyen + ' · ' + dtKho.join(',') : 'tắt') + (bam && !moi ? ' · đặt mật khẩu mới' : '');
+    if (cur) {
+      var doi = [];
+      if (tkTen_(cur.vai_tro) !== vaiTro) doi.push('vai trò ' + tkTen_(cur.vai_tro) + '→' + vaiTro);
+      if ((tkTen_(cur.dang_dung) === '1') !== dangDung) doi.push(dangDung ? 'mở khóa' : 'khóa');
+      if (tkTen_(cur.quyen) !== (quyen ? JSON.stringify(quyen) : '')) doi.push('quyền PC');
+      if (doi.length) chiTiet = doi.join(', ') + ' · ' + chiTiet;
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  tkGhiNhatKy_(me, viec, ten, chiTiet);
+  return tkDtList_(me);
+}
+
+function tkDtMatKhau_(me, ten, mk) {
+  tkCan_(me);
+  ten = String(ten || '').trim();
+  mk = tkKiemMk_(mk);
+  var bam = tkBam_(mk);
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('Sheet đang bận, thử lại sau.');
+  try {
+    var sh = tkTab_(), rows = tkRead_(sh), pq = pqRead_();
+    var ti = tkTimTk_(rows, ten), pi = tkTimPq_(pq, ten);
+    if (ti < 0) throw new Error('Không tìm thấy tài khoản "' + ten + '".');
+    var cur = rows[ti], p = pi >= 0 ? pq[pi] : null, ly = tkKhongSua_(me, cur, p);
+    if (ly) throw new Error(ly);
+    pq.forEach(function (o, i) {
+      if (i !== pi && o.trangThai === 'Bật' && String(o.tokenHash).toLowerCase() === bam.dt) throw new Error('Mật khẩu này không dùng được (trùng người khác trên điện thoại) — chọn mật khẩu khác.');
+    });
+    var o2 = {}; TK_COT_.forEach(function (c) { o2[c] = tkTen_(cur[c]); });
+    o2.mat_khau_bam = bam.bam; o2.muoi = bam.muoi; o2.cap_nhat_luc = tkGio_(); o2.cap_nhat_boi = 'Điện thoại · ' + tkNguoi_(me);
+    tkSave_(sh, o2);
+    if (p) { p.tokenHash = bam.dt; p.maTruyCap = ''; p.capNhat = new Date().toISOString(); pqWrite_(pq); }
+    ten = o2.username;
+  } finally {
+    lock.releaseLock();
+  }
+  tkGhiNhatKy_(me, 'Đặt lại mật khẩu', ten, '');
+  return tkDtList_(me);
+}
+
+function tkDtXoa_(me, ten) {
+  tkCan_(me);
+  ten = String(ten || '').trim();
+  if (!ten) throw new Error('Thiếu tên đăng nhập.');
+  if (pqIsSelf_(me, ten)) throw new Error('Không thể tự xóa tài khoản của chính mình.');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('Sheet đang bận, thử lại sau.');
+  try {
+    var sh = tkTab_(), rows = tkRead_(sh), pq = pqRead_();
+    var ti = tkTimTk_(rows, ten), pi = tkTimPq_(pq, ten);
+    if (ti < 0) throw new Error('Không tìm thấy tài khoản "' + ten + '".');
+    var ly = tkKhongSua_(me, rows[ti], pi >= 0 ? pq[pi] : null);
+    if (ly) throw new Error(ly);
+    // Dòng trong tab TaiKhoan: tìm lại đúng số dòng theo tên (tkRead_ bỏ dòng trống nên chỉ số không phải số dòng).
+    var n = sh.getLastRow(), names = n >= 2 ? sh.getRange(2, 1, n - 1, 1).getValues() : [];
+    for (var r = names.length - 1; r >= 0; r--) if (tkTen_(names[r][0]).toLowerCase() === ten.toLowerCase()) sh.deleteRow(r + 2);
+    if (pi >= 0) { pq.splice(pi, 1); pqWrite_(pq); }
+    ten = tkTen_(rows[ti].username);
+  } finally {
+    lock.releaseLock();
+  }
+  tkGhiNhatKy_(me, 'Xóa tài khoản', ten, 'PC tự khóa tài khoản này ở lần tải danh sách sau');
+  return tkDtList_(me);
+}
+
+/** Tự đổi mật khẩu của tài khoản dùng chung (lệnh doiMa): đổi ở tab TaiKhoan (PC) + PhanQuyen (điện thoại) cùng lúc. */
+function tkDoiMaChung_(me, cur, moi) {
+  var mk = tkKiemMk_(moi), bam = tkBam_(mk), ten = tkTen_(cur.username);
+  if (tkTen_(cur.vai_tro) === 'admin') throw new Error('Tài khoản Quản trị PC đổi mật khẩu trên máy PC (Hệ thống › Tài khoản).');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('Sheet đang bận, thử lại sau.');
+  try {
+    var sh = tkTab_(), rows = tkRead_(sh), ti = tkTimTk_(rows, ten), pq = pqRead_(), pi = tkTimPq_(pq, ten);
+    if (ti < 0 || pi < 0) throw new Error('Không tìm thấy tài khoản.');
+    pq.forEach(function (o, i) { if (i !== pi && String(o.tokenHash).toLowerCase() === bam.dt) throw new Error('Mật khẩu này không dùng được — chọn mật khẩu khác.'); });
+    var o2 = {}; TK_COT_.forEach(function (c) { o2[c] = tkTen_(rows[ti][c]); });
+    o2.mat_khau_bam = bam.bam; o2.muoi = bam.muoi; o2.cap_nhat_luc = tkGio_(); o2.cap_nhat_boi = 'Điện thoại · ' + ten;
+    tkSave_(sh, o2);
+    pq[pi].tokenHash = bam.dt; pq[pi].maTruyCap = ''; pq[pi].capNhat = new Date().toISOString();
+    pqWrite_(pq);
+  } finally {
+    lock.releaseLock();
+  }
+  tkGhiNhatKy_(me, 'Tự đổi mật khẩu', ten, '');
+  return { ok: true, chung: true };
 }

@@ -25,7 +25,7 @@
   // Tăng mỗi lần sửa app.js — hiện ở cuối Cài đặt để kiểm tra điện thoại đang chạy đúng bản chưa.
   // ĐÁNH SỐ LẠI TỪ 1.1 (30/09/2026, trước đó 3.x) — tăng mỗi lần phát hành; nhớ đổi cả ?v= trong index.html
   // và "version" trong package.json (GitHub Actions lấy số đó làm versionName của APK).
-  const APP_VERSION = '3.1 (11/12/2026)';
+  const APP_VERSION = '3.2 (15/12/2026)';
   const PAGE = 50;
 
   // Tên cột — PHẢI khớp tab TonKho_M02 (M2_PUSH_COLUMNS trong main.js của app PC).
@@ -258,6 +258,8 @@
   // Quản lý người dùng (Cài đặt → Quản lý người dùng): mã APP_TOKEN chung (state.me = null), tài khoản Quản trị, hoặc Quản lý được cấp quyền Tài khoản
   // (state.me.canPq do Web App tính — cùng luật với app PC; Quản lý chỉ tạo / sửa / xóa được người dùng cấp 1 & 2).
   const canManage = () => !state.me || !!state.me.quanTri || !!state.me.canPq;
+  // ĐT 3.2: tạo / sửa tài khoản DÙNG CHUNG PC + điện thoại — chỉ Quản trị trở lên (Web App báo canTk; mã chung APP_TOKEN = state.me null cũng được).
+  const canTk = () => !state.me || !!state.me.canTk;
   function applyPerms() {
     SOURCES = ALL_SOURCES.filter((k) => !HIDDEN_SOURCES.includes(k) && canView(k));
     // Kho không còn quyền: bỏ số liệu đã lưu trên máy (không cho xem bản cũ).
@@ -3966,7 +3968,7 @@
       <button type="button" class="btn btn-primary" id="cfgSave">Lưu và kiểm tra</button>
       ${first ? '' : '</details>'}
       ${first || !state.me || state.me.admin ? '' : `<button type="button" class="btn btn-ghost" id="cfgPw">🔑 Đổi mật khẩu</button>`}
-      ${first || !canManage() ? '' : `<button type="button" class="btn btn-ghost" id="cfgUsers">👥 Quản lý người dùng &amp; phân quyền</button>`}
+      ${first || !canManage() ? '' : `<button type="button" class="btn btn-ghost" id="cfgUsers">👥 ${canTk() ? 'Tài khoản &amp; phân quyền' : 'Quản lý người dùng &amp; phân quyền'}</button>`}
       ${first ? '' : '<h3 class="st-sec">Hiển thị</h3>'}
       <div class="field theme-field"><span>Giao diện</span>
         <div class="segmented three" role="group" aria-label="Chế độ giao diện">
@@ -4016,7 +4018,7 @@
         $('sheetBody').querySelectorAll('[data-theme-pick]').forEach((b) => b.classList.toggle('is-on', b === tp));
         return;
       }
-      if (e.target.id === 'cfgUsers') { openUserAdmin(); return; }
+      if (e.target.id === 'cfgUsers') { if (canTk()) openAccounts(); else openUserAdmin(); return; }
       if (e.target.id === 'cfgLogout') {
         if (!confirm('Đăng xuất tài khoản này trên điện thoại? Số liệu đã lưu trên máy vẫn giữ.')) return;
         state.cfg = Object.assign({}, state.cfg, { token: '' }); save(LS_CFG, state.cfg);
@@ -4137,15 +4139,16 @@
   };
   const pqUserId = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').replace(/[^A-Za-z0-9._-]/g, '').toLowerCase().slice(0, 40);
 
-  async function openUserAdmin() {
+  async function openUserAdmin(startTen, onBack) { // ĐT 3.2: startTen = mở thẳng 1 tài khoản riêng điện thoại (từ màn Tài khoản), Quay lại → onBack
     let list = [], lv = 5; // lv = cấp của người đang đăng nhập: 3 Quản lý · 4 Quản trị · 5 admin (mã chung APP_TOKEN)
-    const back = () => openSettings(false);
+    const back = onBack || (() => openSettings(false));
     const failView = (msg) => {
       openSheet(`<h2>Người dùng &amp; phân quyền</h2><div class="notice err">${esc(msg)}</div><button type="button" class="btn btn-ghost" data-back>Quay lại</button>`);
       $('sheetBody').onclick = (e) => { if (e.target.closest('[data-back]')) back(); };
     };
     const take = (r) => { list = r.list || []; if (r.me && r.me.lv) lv = r.me.lv; };
     const listView = () => {
+      if (onBack) { onBack(); return; }
       openSheet(`<h2>Người dùng &amp; phân quyền</h2>
         <p class="lead">${lv === 3 ? 'Bạn quản lý được người dùng cấp 1 &amp; 2 (chỉ cấp được kho / module bạn có). Dòng mờ 🔒 là cùng cấp hoặc cao hơn — không xem / sửa được.' : 'Chạm 1 người để sửa vai trò / kho / module PC / mã. Dòng 🔒 là cùng cấp hoặc cao hơn bạn. Thay đổi có hiệu lực ngay; app PC tự cập nhật khi mở Cài Đặt → Điện Thoại.'}</p>
         ${list.length ? list.map((u, i) => `<button type="button" class="ua-item${u.bat ? '' : ' is-off'}${u.khoa ? ' is-lock' : ''}" data-i="${i}"${u.khoa ? ' data-lock="1"' : ''}>${badgeImg(u.quyen, String(u.ten).toLowerCase() === 'admin')}<b>${esc(dispUserName(u))}</b> <span class="ua-id">(${esc(u.ten)})</span>${u.khoa ? ' 🔒' : ''}<small><span class="role-${esc(u.quyen)}">${isDevAcc(u.ten) ? 'Developer' : esc(PQ_QUYEN[u.quyen] || u.quyen)}</span> · ${u.kho.length} kho · ${(u.pc || []).length} quyền PC${u.bat ? '' : ' · ĐÃ KHÓA'}</small></button>`).join('') : '<p class="lead">Chưa có người dùng nào.</p>'}
@@ -4256,7 +4259,160 @@
     };
     openSheet('<h2>Người dùng &amp; phân quyền</h2><p class="lead">Đang tải…</p>');
     try { take(await api('pq.list')); } catch (err) { failView(err.message); return; }
-    listView();
+    const start = startTen ? list.find((x) => String(x.ten).toLowerCase() === String(startTen).toLowerCase()) : null;
+    if (start && !start.khoa) formView(start); else if (start) { toast('Cùng cấp hoặc cao hơn bạn — không xem / sửa được.', true); back(); } else listView();
+  }
+
+  // ------------------------------------------------------------------ ĐT 3.2: TÀI KHOẢN DÙNG CHUNG PC + ĐIỆN THOẠI (lệnh tk.* của Web App)
+  // Người dùng chốt 15/12/2026: chỉ Quản trị trở lên; tài khoản tạo ở đây đăng nhập được cả máy tính lẫn điện thoại (như tạo trên PC).
+  // Web App (Code.gs › tkDtSave_) tính mã băm PBKDF2 giống PC, ghi tab TaiKhoan + PhanQuyen; luật thật nằm ở đó — nơi này chỉ khóa ô cho dễ dùng.
+  const TK_LV = { '': 'Không', xem: 'Xem', xuat: 'Xem + xuất file', sua: 'Sửa' };
+  const tkNewPass = () => { // 10 ký tự dễ đọc (bỏ chữ dễ nhầm)
+    const A = 'abcdefghjkmnpqrstuvwxyz23456789', buf = new Uint32Array(10);
+    crypto.getRandomValues(buf);
+    return Array.from(buf).map((n) => A[n % A.length]).join('');
+  };
+  async function openAccounts() {
+    let data = null;
+    const back = () => openSettings(false);
+    const take = (r) => { data = r; };
+    const lv = () => (data && data.me && data.me.lv) || 5;
+    const pcRole = (v) => (data && data.vaiTro && data.vaiTro[v]) || v;
+    const dtText = (d) => !d.co || !d.bat ? 'không dùng điện thoại' : `ĐT: ${ROLE_SHORT[d.quyen] || d.quyen} · ${d.kho.length} kho${d.coMk ? '' : ' · chưa có mật khẩu'}`;
+    const listView = (q) => {
+      q = String(q || '').trim().toLowerCase();
+      const hit = (u) => !q || [u.ten, u.hoTen, u.tenHienThi].some((x) => String(x || '').toLowerCase().includes(q));
+      const users = data.users.filter(hit), chiDt = data.chiDt.filter(hit);
+      openSheet(`<div class="st-head"><button type="button" class="st-back" data-back aria-label="Quay lại">‹</button><h2>Tài khoản &amp; phân quyền</h2></div>
+        <p class="lead">Tài khoản tạo ở đây đăng nhập được <b>cả máy tính lẫn điện thoại</b>, giống tạo trên PC. Máy tính nhận thay đổi ở lần đăng nhập sau.</p>
+        <label class="field tk-find"><input type="search" id="tkFind" value="${esc(q)}" placeholder="Tìm theo tên…" autocapitalize="none" spellcheck="false"></label>
+        <button type="button" class="btn btn-primary" data-add>➕ Tạo tài khoản</button>
+        <h3 class="st-sec">Dùng chung máy tính + điện thoại <span class="tk-n">${users.length}</span></h3>
+        ${users.length ? users.map((u) => `<button type="button" class="ua-item${u.dangDung ? '' : ' is-off'}${u.khongSua ? ' is-lock' : ''}" data-ten="${esc(u.ten)}">${badgeImg(u.dt.bat ? u.dt.quyen : 'xem', u.vaiTro === 'admin')}<b>${esc(u.hoTen || u.ten)}</b> <span class="ua-id">(${esc(u.ten)})</span>${u.khongSua ? ' 🔒' : ''}<small><span class="tk-pc tk-pc-${esc(u.vaiTro)}">PC: ${esc(pcRole(u.vaiTro))}${u.vaiTro !== 'admin' && u.quyen ? ' (quyền riêng)' : ''}</span> · ${esc(dtText(u.dt))}${u.dangDung ? '' : ' · ĐÃ KHÓA'}</small></button>`).join('') : '<p class="lead">Không có tài khoản nào.</p>'}
+        ${chiDt.length ? `<h3 class="st-sec">Chỉ điện thoại <span class="tk-n">${chiDt.length}</span></h3>
+        <p class="lead tk-note">Tài khoản tạo theo cách cũ — chỉ đăng nhập điện thoại, không vào được máy tính.</p>
+        ${chiDt.map((u) => `<button type="button" class="ua-item${u.bat ? '' : ' is-off'}" data-dt="${esc(u.ten)}">${badgeImg(u.quyen, isDevAcc(u.ten))}<b>${esc(dispUserName(u))}</b> <span class="ua-id">(${esc(u.ten)})</span><small><span class="role-${esc(u.quyen)}">${esc(ROLE_SHORT[u.quyen] || u.quyen)}</span>${u.bat ? '' : ' · ĐÃ KHÓA'}</small></button>`).join('')}` : ''}
+        <button type="button" class="btn btn-ghost" data-back>Quay lại</button>`);
+      $('sheet').classList.add('is-page');
+      $('sheetBody').oninput = (e) => { if (e.target.id === 'tkFind') { const v = e.target.value, pos = e.target.selectionStart; listView(v); const f = $('tkFind'); f.focus(); try { f.setSelectionRange(pos, pos); } catch (x) { /* bỏ qua */ } } };
+      $('sheetBody').onclick = (e) => {
+        if (e.target.closest('[data-back]')) { back(); return; }
+        if (e.target.closest('[data-add]')) { formView(null); return; }
+        const dt = e.target.closest('[data-dt]');
+        if (dt) { openUserAdmin(dt.dataset.dt, () => reload()); return; }
+        const it = e.target.closest('[data-ten]'); if (!it) return;
+        formView(data.users.find((u) => u.ten === it.dataset.ten));
+      };
+    };
+    const formView = (u) => {
+      const isNew = !u, ro = !!(u && u.khongSua);
+      const d = u ? JSON.parse(JSON.stringify(u)) : { ten: '', hoTen: '', vaiTro: 'staff', dangDung: true, quyen: null, email: '', dt: { co: false, bat: true, quyen: 'xuat', kho: ['M01', 'M01VT', 'M01VTB', 'M02', 'M08'], coMk: false } };
+      if (!d.dt.co && !isNew) { d.dt.bat = false; d.dt.kho = ['M01', 'M01VT', 'M01VTB', 'M02', 'M08']; d.dt.quyen = 'xuat'; }
+      const myName = state.me ? String(state.me.ten || '').toLowerCase() : '';
+      const self = !isNew && !!myName && myName === String(d.ten).toLowerCase();
+      const dtRoles = ['xem', 'xuat', 'quanly'].concat(lv() >= 5 || d.dt.quyen === 'quantri' ? ['quantri'] : []);
+      const groups = [];
+      data.items.forEach((it) => { let g = groups.find((x) => x.name === it[2]); if (!g) groups.push(g = { name: it[2], items: [] }); g.items.push(it); });
+      const levelsOf = (it) => [''].concat(it[3]);
+      const dis = ro ? ' disabled' : '';
+      openSheet(`<div class="st-head"><button type="button" class="st-back" data-cancel aria-label="Quay lại">‹</button><h2>${isNew ? 'Tạo tài khoản' : esc(d.hoTen || d.ten)}${self ? ' <small class="ua-id">(của bạn)</small>' : ''}</h2></div>
+        ${ro ? `<div class="notice">🔒 ${esc(u.khongSua)}</div>` : ''}
+        ${u && u.capNhat ? `<p class="lead tk-note">Sửa lần cuối ${esc(u.capNhat)}${u.capNhatBoi ? ' · ' + esc(u.capNhatBoi) : ''}</p>` : ''}
+        <label class="field"><span>Họ tên</span><input type="text" id="tkHo" maxlength="60" value="${esc(d.hoTen)}" placeholder="VD: Nguyễn Văn Thắng"${dis}></label>
+        <label class="field"><span>Tên đăng nhập</span><input type="text" id="tkTen" maxlength="40" value="${esc(d.ten)}" ${isNew ? '' : 'readonly'} autocapitalize="none" spellcheck="false" placeholder="VD: thang"><small>3–40 ký tự: chữ không dấu, số, . _ - — không đổi được sau khi tạo.</small></label>
+        ${ro ? '' : `<label class="field"><span>${isNew ? 'Mật khẩu' : 'Mật khẩu mới (để trống = giữ nguyên)'}</span><input type="text" id="tkMk" maxlength="64" value="${isNew ? esc(tkNewPass()) : ''}" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="${isNew ? 'Ít nhất 6 ký tự' : 'Để trống nếu không đổi'}"><small>Dùng cho cả máy tính và điện thoại. Báo cho người dùng; họ tự đổi lại được.</small></label>
+        <div class="ua-row"><button type="button" class="btn btn-ghost" data-gen>Tạo mật khẩu</button><button type="button" class="btn btn-ghost" data-copy>Copy</button></div>`}
+        <label class="field"><span>Email Google (tùy chọn)</span><input type="email" id="tkEmail" maxlength="120" value="${esc(d.email || '')}" autocapitalize="none" spellcheck="false" placeholder="ten@gmail.com"${dis}><small>Để «Đăng nhập bằng Google» trên máy tính.</small></label>
+        <div class="ua-kho ua-bat"><label><input type="checkbox" id="tkDung"${d.dangDung ? ' checked' : ''}${ro || self ? ' disabled' : ''}> Đang dùng (bỏ tick = khóa cả máy tính và điện thoại)</label></div>
+        <h3 class="st-sec">Trên máy tính</h3>
+        <label class="field"><span>Vai trò</span><select id="tkVai" class="ua-select"${dis}>${(d.vaiTro === 'admin' ? ['admin'] : ['staff', 'manager']).map((k) => `<option value="${k}"${d.vaiTro === k ? ' selected' : ''}>${esc(pcRole(k))}</option>`).join('')}</select></label>
+        <div class="segmented tk-mode" role="group" aria-label="Cách phân quyền máy tính">
+          <button type="button" class="seg${d.quyen ? '' : ' is-on'}" data-mode="0"${dis}>Theo vai trò</button>
+          <button type="button" class="seg${d.quyen ? ' is-on' : ''}" data-mode="1"${dis}>Chỉnh riêng</button>
+        </div>
+        <div id="tkPerm" class="tk-perm">${groups.map((g) => `<div class="tk-grp"><b>${esc(g.name)}</b>${g.items.map((it) => `<label class="tk-it"><span>${esc(it[1])}</span><select data-perm="${esc(it[0])}">${levelsOf(it).map((v) => `<option value="${v}">${esc(TK_LV[v] || v)}</option>`).join('')}</select></label>`).join('')}</div>`).join('')}</div>
+        <h3 class="st-sec">Trên điện thoại</h3>
+        <div class="ua-kho ua-bat"><label><input type="checkbox" id="tkDtBat"${d.dt.bat ? ' checked' : ''}${ro || self ? ' disabled' : ''}> Dùng trên điện thoại</label></div>
+        <div id="tkDtBox">
+        <label class="field"><span>Vai trò điện thoại</span><select id="tkDtQuyen" class="ua-select"${ro || self ? ' disabled' : ''}>${dtRoles.map((k) => `<option value="${k}"${d.dt.quyen === k ? ' selected' : ''}>${esc(PQ_ROLE_OPT[k])}</option>`).join('')}</select></label>
+        <div class="field"><span>Kho điện thoại — được xem / dùng</span><div class="ua-kho">${PQ_KHO.map(([k, l]) => `<label><input type="checkbox" data-kho="${k}"${d.dt.kho.includes(k) ? ' checked' : ''}${dis}> ${esc(l)}</label>`).join('')}</div></div>
+        </div>
+        <div class="notice" id="tkMsg" hidden></div>
+        ${ro ? '' : `<button type="button" class="btn btn-primary" data-save>${isNew ? 'Tạo tài khoản' : 'Lưu'}</button>`}
+        ${isNew || ro || self ? '' : '<button type="button" class="btn btn-danger" data-del>Xóa tài khoản</button>'}
+        <button type="button" class="btn btn-ghost" data-cancel>${ro ? 'Quay lại' : 'Hủy'}</button>`);
+      $('sheet').classList.add('is-page');
+      let custom = !!d.quyen;
+      const sel = () => Array.from($('sheetBody').querySelectorAll('[data-perm]'));
+      const msg = (t) => { const m = $('tkMsg'); m.className = 'notice err'; m.textContent = t; m.hidden = false; m.scrollIntoView({ block: 'nearest' }); };
+      // Theo vai trò: hiện mức mặc định (mờ, không sửa); Chỉnh riêng: bắt đầu từ mức đang có.
+      const paintPerm = (fromRole) => {
+        const role = $('tkVai').value, def = (data.macDinh && data.macDinh[role]) || {};
+        const isAdm = role === 'admin';
+        sel().forEach((c) => {
+          const k = c.dataset.perm, it = data.items.find((x) => x[0] === k);
+          const v = isAdm ? it[3][it[3].length - 1] : (!custom || fromRole ? def[k] : (d.quyen && k in d.quyen ? d.quyen[k] : (def[k] || '')));
+          c.value = v || ''; c.disabled = ro || isAdm || !custom;
+          c.closest('.tk-it').classList.toggle('is-off', !c.value);
+        });
+        $('sheetBody').querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('is-on', (b.dataset.mode === '1') === custom));
+      };
+      const paintDt = () => { $('tkDtBox').hidden = !$('tkDtBat').checked; };
+      paintPerm(false); paintDt();
+      $('sheetBody').onchange = (e) => {
+        if (e.target.id === 'tkVai') paintPerm(custom);   // đổi vai trò khi đang chỉnh riêng: lấy lại mặc định của vai trò mới
+        else if (e.target.id === 'tkDtBat') paintDt();
+        else if (e.target.dataset.perm) e.target.closest('.tk-it').classList.toggle('is-off', !e.target.value);
+      };
+      $('sheetBody').oninput = (e) => { if (e.target.id === 'tkHo' && isNew && !$('tkTen').dataset.touched) $('tkTen').value = pqUserId(e.target.value); if (e.target.id === 'tkTen') e.target.dataset.touched = '1'; };
+      const run = async (btn, action, extra, okText) => {
+        btn.disabled = true; const t = btn.textContent; btn.textContent = 'Đang lưu…';
+        try { take(await api(action, extra)); toast(okText); listView(); } catch (err) { msg(err.message); btn.disabled = false; btn.textContent = t; }
+      };
+      $('sheetBody').onclick = async (e) => {
+        if (e.target.closest('[data-cancel]')) { listView(); return; }
+        if (e.target.closest('[data-gen]')) { $('tkMk').value = tkNewPass(); return; }
+        if (e.target.closest('[data-copy]')) {
+          const v = $('tkMk').value; if (!v) return;
+          try { await navigator.clipboard.writeText(v); toast('Đã copy mật khẩu.'); } catch (err) { toast('Không copy được — hãy chép tay.', true); }
+          return;
+        }
+        const mode = e.target.closest('[data-mode]');
+        if (mode && !ro) { const c = mode.dataset.mode === '1'; if (c !== custom) { custom = c; paintPerm(false); } return; }
+        const del = e.target.closest('[data-del]');
+        if (del) {
+          if (confirm(`Xóa tài khoản "${d.hoTen || d.ten}"?\nNgười này không đăng nhập được máy tính lẫn điện thoại nữa. Phiếu, nhật ký đã có vẫn giữ nguyên.`)) run(del, 'tk.xoa', { ten: d.ten }, 'Đã xóa tài khoản.');
+          return;
+        }
+        const sv = e.target.closest('[data-save]'); if (!sv) return;
+        const ten = $('tkTen').value.trim(), mk = $('tkMk').value.trim(), hoTen = $('tkHo').value.trim();
+        if (!/^[A-Za-z0-9._-]{3,40}$/.test(ten)) { msg('Tên đăng nhập: 3–40 ký tự, chỉ chữ không dấu, số, . _ - (không dấu cách).'); return; }
+        if (!hoTen) { msg('Nhập họ tên.'); return; }
+        if (isNew && mk.length < 6) { msg('Mật khẩu cần ít nhất 6 ký tự.'); return; }
+        if (!isNew && mk && mk.length < 6) { msg('Mật khẩu mới cần ít nhất 6 ký tự.'); return; }
+        const kho = Array.from($('sheetBody').querySelectorAll('[data-kho]')).filter((c) => c.checked).map((c) => c.dataset.kho);
+        const dtBat = $('tkDtBat').checked;
+        if (dtBat && $('tkDtQuyen').value !== 'quantri' && !kho.length && !confirm('Chưa chọn kho điện thoại nào — người này sẽ không xem được gì trên điện thoại. Vẫn lưu?')) return;
+        let quyen = null;
+        if (custom) { quyen = {}; sel().forEach((c) => { quyen[c.dataset.perm] = c.value; }); }
+        const body = { u: { ten, hoTen, vaiTro: $('tkVai').value, dangDung: $('tkDung').checked, quyen, email: $('tkEmail').value.trim(), matKhau: mk || undefined,
+          dt: { bat: dtBat, quyen: $('tkDtQuyen').value, kho } }, moi: isNew };
+        if (!isNew && mk && !confirm(`Đặt mật khẩu mới cho "${d.hoTen || d.ten}"?\nMật khẩu cũ không dùng được nữa (cả máy tính và điện thoại).`)) return;
+        run(sv, 'tk.luu', body, isNew ? 'Đã tạo tài khoản — đăng nhập được cả máy tính và điện thoại.' : 'Đã lưu.');
+      };
+    };
+    const reload = async () => {
+      openSheet('<h2>Tài khoản &amp; phân quyền</h2><p class="lead">Đang tải…</p>');
+      $('sheet').classList.add('is-page');
+      try { take(await api('tk.list')); } catch (err) {
+        if (/Không có chức năng|Unknown/i.test(err.message)) { openUserAdmin(); return; } // Code.gs chưa cập nhật → màn cũ
+        openSheet(`<h2>Tài khoản &amp; phân quyền</h2><div class="notice err">${esc(err.message)}</div><button type="button" class="btn btn-ghost" data-back>Quay lại</button>`);
+        $('sheetBody').onclick = (e) => { if (e.target.closest('[data-back]')) back(); };
+        return;
+      }
+      listView();
+    };
+    reload();
   }
 
   // ------------------------------------------------------------------ thông báo nhanh

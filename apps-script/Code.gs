@@ -151,7 +151,7 @@ var M2 = { maHang: 'Mã hàng', tenHang: 'Tên hàng', soLo: 'Số lô', size: '
 function doGet(e) {
   var q = (e && e.parameter) || {};
   // PC 1.110: mở đường dẫn /exec bằng trình duyệt để biết Google đang chạy bản Code.gs nào (dán xong mà vẫn bản cũ = chưa Triển khai › Phiên bản mới).
-  return json_({ ok: true, app: 'Kho Lạnh An An', banCodeGs: 'DT-3.3', dangNhapMayMoi: true, message: 'Web App đang chạy. Ứng dụng điện thoại gọi bằng POST.' });
+  return json_({ ok: true, app: 'Kho Lạnh An An', banCodeGs: 'DT-3.4', dangNhapMayMoi: true, message: 'Web App đang chạy. Ứng dụng điện thoại gọi bằng POST.' });
 }
 
 // PC 1.65 — CHẶN DÒ MÃ PC_TOKEN: link Web App công khai (GitHub Pages) nên ai cũng gửi thử mã được. Sai quá PC_FAIL_MAX lần trong
@@ -283,6 +283,7 @@ function doPost(e) {
       case 'pc.archive': return json_(pcArchive_(req.days));
       case 'pc.ksUpsert': return json_(pcKsUpsert_(req.rows, req.dels, req.full));
       case 'pc.thongBao': return json_(pcThongBao_(req.items)); // ĐT 3.3: PC gửi thông báo (thư xe, Trợ lý)
+      case 'pc.themPhieu': return json_(pcThemPhieu_(req.phieu, req.items, req.xuLyLuc)); // ĐT 3.4: phiếu điện thoại gửi THẲNG máy chủ (PC 1.434) — chép vào PhieuXuat, đã xử lý
       case 'pc.nhatKyTk': return json_(pcNhatKyTk_(req.sau)); // ĐT 3.3: PC đọc nhật ký tài khoản sửa trên điện thoại → Nhật ký thao tác
       // PC 2.07 — Drive cá nhân: Client ID / Secret OAuth dùng chung, lưu trong Thuộc tính tập lệnh (KHÔNG nằm trong Sheet) để máy PC mới tự lấy về.
       case 'pc.driveClientGet': return json_(pcDriveClientGet_());
@@ -1040,6 +1041,46 @@ function createPhieu_(p) {
     }], []);                                           // đầu phiếu SAU
     SpreadsheetApp.flush();
     return { ok: true, maPhieu: maPhieu };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ĐT 3.4 (PC 1.434) — ĐIỆN THOẠI NỐI THẲNG MÁY CHỦ: phiếu gửi thẳng app PC đã được PC trừ tồn ngay. PC chép phiếu vào PhieuXuat /
+// PhieuXuatItems với trạng thái "Đã xử lý" để danh sách phiếu (và lúc máy chủ tắt) vẫn thấy đủ. Đã có cùng id (điện thoại rớt mạng rồi gửi
+// lại qua Sheet) → chỉ đánh dấu "Đã xử lý" (PC đã chống trừ 2 lần theo id). Không sinh thông báo (người tạo đã thấy kết quả ngay).
+function pcThemPhieu_(p, items, xuLyLuc) {
+  if (!p || typeof p !== 'object') throw new Error('Thiếu dữ liệu phiếu.');
+  var id = assertPhieuId_(p.id);
+  if (!Array.isArray(items) || !items.length) throw new Error('Phiếu chưa có dòng hàng nào.');
+  if (items.length > 300) throw new Error('Một phiếu tối đa 300 dòng hàng.');
+  var xl = String(xuLyLuc || new Date().toISOString());
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) throw new Error('Hệ thống đang bận, vui lòng gửi lại sau ít giây.');
+  try {
+    var pxTab = ensureTab_(TAB.PX, PX_HEADERS);
+    var pxiTab = ensureTab_(TAB.PXI, PXI_HEADERS);
+    var f = findPxRow_(id);
+    if (f) {
+      if (String(f.cur.trangThai || '').trim() !== DA_XU_LY) { setPxCell_(f, 'trangThai', DA_XU_LY); setPxCell_(f, 'xuLyLuc', xl); }
+      return { ok: true, existed: true };
+    }
+    var module = MODULES.indexOf(p.module) >= 0 ? p.module : 'M02';
+    var rows = items.map(function (it) {
+      var o = {};
+      PXI_HEADERS.forEach(function (h) { o[h] = it && it[h] !== undefined && it[h] !== null ? it[h] : ''; });
+      o.phieuId = id;
+      return o;
+    });
+    appendObjects_(pxiTab, rows, PXI_NUMBER_COLS);   // dòng hàng TRƯỚC
+    SpreadsheetApp.flush();
+    appendObjects_(pxTab, [{
+      id: id, maPhieu: String(p.maPhieu || id).slice(0, 80), ngayTao: String(p.ngayTao || xl), trangThai: DA_XU_LY,
+      nguoiTao: String(p.nguoiTao || '').slice(0, 60), ghiChu: String(p.ghiChu || '').slice(0, 300), xuLyLuc: xl,
+      module: module, lsxXuat: String(p.lsxXuat || ''), nguoiDung: String(p.nguoiDung || '').slice(0, 40)
+    }], []);
+    SpreadsheetApp.flush();
+    return { ok: true };
   } finally {
     lock.releaseLock();
   }

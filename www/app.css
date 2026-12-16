@@ -135,6 +135,12 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .freshness b { color: var(--top-text); font-weight: 700; }
 .freshness .fr-miss { color: var(--top-warn); }
 .freshness.is-stale { color: var(--top-warn); }
+/* ĐT 3.4: đường kết nối — nối thẳng máy chủ / Google Sheet */
+.fresh-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fresh-row .freshness { flex: 1; min-width: 0; }
+.dt-chip { flex: none; font-size: calc(12px * var(--fs, 1)); font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--chip-bg); color: var(--top-muted); white-space: nowrap; }
+.dt-chip.is-on { background: var(--green-soft); color: var(--green); }
+.dt-note { display: block; margin-top: 6px; color: var(--muted); font-size: calc(12.5px * var(--fs, 1)); line-height: 1.4; }
 
 /* ---------- Khung chính ---------- */
 main { padding: 12px 12px calc(var(--tabbar-h) + var(--safe-bottom) + 88px); max-width: 760px; margin: 0 auto; }

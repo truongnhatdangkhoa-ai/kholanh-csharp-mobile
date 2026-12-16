@@ -25,7 +25,7 @@
   // Tăng mỗi lần sửa app.js — hiện ở cuối Cài đặt để kiểm tra điện thoại đang chạy đúng bản chưa.
   // ĐÁNH SỐ LẠI TỪ 1.1 (30/09/2026, trước đó 3.x) — tăng mỗi lần phát hành; nhớ đổi cả ?v= trong index.html
   // và "version" trong package.json (GitHub Actions lấy số đó làm versionName của APK).
-  const APP_VERSION = '3.3 (15/12/2026)';
+  const APP_VERSION = '3.4 (16/12/2026)';
   const PAGE = 50;
 
   // Tên cột — PHẢI khớp tab TonKho_M02 (M2_PUSH_COLUMNS trong main.js của app PC).
@@ -396,9 +396,88 @@
   }
 
 
+  // ------------------------------------------------------------------ ĐT 3.4: NỐI THẲNG MÁY CHỦ (PC 1.434)
+  // Máy chủ PC đang bật + có đường hầm (vd https://kho.kcenter.xyz/dt, ghi ở Meta.dtGateway): xem tồn + gửi phiếu ĐI THẲNG máy chủ
+  // (số đang chạy, phiếu trừ tồn ngay). Máy chủ tắt / rớt mạng / lệnh máy chủ chưa làm (DT_SKIP) → tự dùng Google Sheet như cũ.
+  // Hỏi thăm máy chủ (dt.ping, chờ tối đa 3 giây): lúc mở app, lúc quay lại app, mỗi phút trong giờ làm (6h30–22h45).
+  const LS_DT = 'klanan.dt.v1';
+  const DT_ACTIONS = { trangThai: 1, tonKho: 1, tonKhoGui: 1, viTri: 1, viTriBot: 1, tonKhoM03: 1, kiemKe: 1, taoPhieu: 1 };
+  const DT_KEYS = { m01: 1, m02: 1, vitri: 1, vitribot: 1, m03: 1, kk: 1 }; // bảng máy chủ trả thẳng
+  const dt = Object.assign({ url: '', mode: 'auto' }, load(LS_DT, {}), { up: false, downUntil: 0, lastTry: 0, may: '' });
+  function dtSave() { save(LS_DT, { url: dt.url, mode: dt.mode }); }
+  function dtLearn(meta) {
+    if (!meta || meta.dtGateway === undefined) return;
+    const u = String(meta.dtGateway || '').trim();
+    if (u === dt.url || (u && !/^https:\/\/[^\s]+$/.test(u))) return;
+    dt.url = u; dtSave();
+    if (!u) dtSetUp(false); else dtPing(true);
+  }
+  const dtHours = () => { const d = new Date(), h = d.getHours() + d.getMinutes() / 60; return h >= 6.5 && h < 22.75; };
+  const dtUsable = () => dt.mode !== 'sheet' && !!dt.url && dt.up && Date.now() >= dt.downUntil;
+  function dtSetUp(up) {
+    const was = dt.up; dt.up = !!up;
+    if (was !== dt.up) {
+      // Vừa rời máy chủ: bảng tải từ máy chủ (không có "chờ PC", mốc riêng) → tải lại từ Google Sheet khi mở tới.
+      if (!dt.up) CACHE_KEYS.forEach((k) => { const d = state[k] && state[k].data; if (d && d.viaPc) state.stale.add(k); });
+      renderDt();
+    }
+  }
+  async function dtFetch(body, ms) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+    try {
+      const res = await fetch(dt.url, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    } finally { clearTimeout(timer); }
+  }
+  async function dtPing(force) {
+    if (!cfgOk() || dt.mode === 'sheet' || !dt.url) { dtSetUp(false); return; }
+    if (!force && Date.now() - dt.lastTry < 55000) return;
+    dt.lastTry = Date.now();
+    try {
+      const r = await dtFetch({ action: 'dt.ping' }, 3000);
+      if (r && r.ok && r.ready) { dt.downUntil = 0; dt.may = String(r.may || ''); dtSetUp(true); } else dtSetUp(false);
+    } catch (e) { dtSetUp(false); }
+  }
+  function renderDt() {
+    const el = $('dtChip'); if (!el) return;
+    el.hidden = !dt.url || dt.mode === 'sheet' || !cfgOk();
+    const on = dtUsable();
+    el.classList.toggle('is-on', on);
+    el.textContent = on ? '● Máy chủ' : '○ Google Sheet';
+    el.title = on ? 'Đang nối thẳng máy chủ' + (dt.may ? ' (' + dt.may + ')' : '') + ': số tồn đang chạy, phiếu trừ tồn ngay.' : 'Máy chủ đang tắt hoặc không nối được — dùng Google Sheet (số của lần PC đẩy gần nhất).';
+  }
+  function dtNoteText() {
+    if (dt.mode === 'sheet') return 'Luôn dùng Google Sheet (số của lần PC đẩy gần nhất, phiếu chờ PC nhận).';
+    if (!dt.url) return 'Máy chủ chưa bật nối thẳng (hoặc chưa có đường hầm) — đang dùng Google Sheet.';
+    return dtUsable() ? 'Đang nối thẳng máy chủ' + (dt.may ? ' ' + dt.may : '') + ': số tồn đang chạy, phiếu được trừ tồn ngay. Máy chủ tắt thì tự về Google Sheet.'
+      : 'Máy chủ đang tắt hoặc chưa nối được — đang dùng Google Sheet. Máy chủ bật lại thì tự nối thẳng.';
+  }
+  function dtSettingsHtml() {
+    return `<div class="field theme-field"><span>Nối thẳng máy chủ</span>
+        <div class="segmented" role="group" aria-label="Đường kết nối">
+          <button type="button" class="seg${dt.mode !== 'sheet' ? ' is-on' : ''}" data-dt-mode="auto">Tự động</button>
+          <button type="button" class="seg${dt.mode === 'sheet' ? ' is-on' : ''}" data-dt-mode="sheet">Chỉ Google Sheet</button>
+        </div>
+        <small class="dt-note" id="dtNote">${esc(dtNoteText())}</small>
+      </div>`;
+  }
+  /** Gửi qua máy chủ. Trả null khi phải dùng Google Sheet (DT_SKIP / rớt mạng); lỗi nghiệp vụ (thiếu hàng, không có quyền…) ném ra như Web App. */
+  async function dtApi(action, extra) {
+    if (!DT_ACTIONS[action] || !dtUsable()) return null;
+    let d;
+    try { d = await dtFetch(Object.assign({ token: state.cfg.token, nguoiDung: String(state.cfg.user || '').trim(), action }, extra || {}), action === 'trangThai' ? 15000 : 40000); }
+    catch (e) { dt.downUntil = Date.now() + 120000; dtSetUp(false); renderDt(); return null; } // rớt mạng → Sheet 2 phút (phiếu gửi lại cùng mã: không trùng)
+    if (d && d.ok) { d.viaPc = true; return d; }
+    if (!d || d.code === 'DT_SKIP') return null;
+    throw Object.assign(new Error(d.error || 'Máy chủ báo lỗi.'), { code: d.code });
+  }
+
   // ------------------------------------------------------------------ gọi Web App
   async function api(action, extra) {
     if (!state.cfg.url || !state.cfg.token) throw Object.assign(new Error('Chưa cài đặt kết nối.'), { code: 'CFG' });
+    const viaPc = await dtApi(action, extra);
+    if (viaPc) return viaPc;
     // MẠNG CHẬP CHỜN (bản 1.5): lệnh CHỈ ĐỌC (không kèm dữ liệu gửi đi) bị rớt mạng giữa chừng (lỗi kết nối, chưa nhận
     // được trả lời) → tự thử lại 1 lần sau 1,5 giây. Lệnh GHI (tạo / sửa / hủy phiếu — có kèm dữ liệu) KHÔNG tự thử lại
     // để không bao giờ tạo trùng phiếu. Quá 45 giây không trả lời thì không thử lại (mạng quá chậm).
@@ -433,6 +512,7 @@
       if (/^Không có chức năng/.test(msg)) msg += ' — Web App chưa cập nhật bản mới: dán lại apps-script/Code.gs, rồi Triển khai → Quản lý triển khai → Phiên bản mới.';
       throw Object.assign(new Error(msg), { code: data.code });
     }
+    if (data.meta) dtLearn(data.meta); // ĐT 3.4: địa chỉ máy chủ nối thẳng (Meta.dtGateway)
     return data;
   }
 
@@ -3124,6 +3204,7 @@
         nguoiTao: (ed && ed.nguoiTao) || phieu.nguoiTao, ghiChu: phieu.ghiChu, lsxXuatLabel: lsxObj ? lsxObj.code + (lsxObj.name ? ' — ' + lsxObj.name : '') : '',
         items: state.cart.items.map((it) => Object.assign({}, it, { subs: undefined }))
       };
+      if (res.daXuLy) { doc.trangThai = 'Đã xử lý'; doc.xuLyLuc = res.xuLyLuc || new Date().toISOString(); } // ĐT 3.4: máy chủ trừ tồn ngay
       rememberSent(doc);
       state.cart = null;
       saveCart();
@@ -3133,9 +3214,9 @@
         openExportSheet(doc, `Đã lưu thay đổi phiếu ${doc.maPhieu}. Xuất lại file phiếu?`);
         return;
       }
-      refresh(['phieu']);
-      checkUpdates(true); // cập nhật "chờ PC" từ Web App, không tải lại cả bảng
-      openExportSheet(doc, `Đã gửi phiếu ${doc.maPhieu}. Xuất file phiếu ngay trên điện thoại?`);
+      if (res.viaPc) refresh(['phieu', srcKey]); // nối thẳng: tải lại kho của phiếu (số đã trừ)
+      else { refresh(['phieu']); checkUpdates(true); } // cập nhật "chờ PC" từ Web App, không tải lại cả bảng
+      openExportSheet(doc, res.viaPc ? `Máy chủ đã nhận và trừ tồn phiếu ${doc.maPhieu}. Xuất file phiếu ngay trên điện thoại?` : `Đã gửi phiếu ${doc.maPhieu}. Xuất file phiếu ngay trên điện thoại?`);
     } catch (e) {
       if (ed && (e.code === 'DA_XU_LY' || e.code === 'NOT_FOUND')) {
         // PC vừa nhận phiếu (hoặc phiếu không còn): bỏ bản đang sửa, tải lại để thấy đúng trạng thái.
@@ -3969,6 +4050,7 @@
       ${first ? '' : '</details>'}
       ${first || !state.me || state.me.admin ? '' : `<button type="button" class="btn btn-ghost" id="cfgPw">🔑 Đổi mật khẩu</button>`}
       ${first || !canManage() ? '' : `<button type="button" class="btn btn-ghost" id="cfgUsers">👥 ${canTk() ? 'Tài khoản &amp; phân quyền' : 'Quản lý người dùng &amp; phân quyền'}</button>`}
+      ${first ? '' : dtSettingsHtml()}
       ${first || !tb.ok ? '' : tbSettingsHtml()}
       ${first ? '' : '<h3 class="st-sec">Hiển thị</h3>'}
       <div class="field theme-field"><span>Giao diện</span>
@@ -4011,6 +4093,15 @@
         const r = await window.KLLiveUpdate.check(true);
         b.disabled = false; b.textContent = '⟳ Kiểm tra cập nhật app';
         if (r && r.msg) toast(r.msg, !r.ok && !r.needApk);
+        return;
+      }
+      const dm = e.target.closest('[data-dt-mode]');
+      if (dm) {
+        dt.mode = dm.dataset.dtMode === 'sheet' ? 'sheet' : 'auto'; dtSave();
+        $('sheetBody').querySelectorAll('[data-dt-mode]').forEach((b) => b.classList.toggle('is-on', b === dm));
+        if (dt.mode === 'sheet') dtSetUp(false); else await dtPing(true);
+        renderDt(); const n = $('dtNote'); if (n) n.textContent = dtNoteText();
+        checkUpdates(true);
         return;
       }
       const tp = e.target.closest('[data-theme-pick]');
@@ -4623,9 +4714,12 @@
     const pendSig = JSON.stringify(st.pending || {});
     let changed = pendSig !== lastPendingSig || JSON.stringify(state.me || null) !== meBefore; // quyền đổi → vẽ lại
     lastPendingSig = pendSig;
+    const stPc = !!(st.meta && st.meta.dtVia === 'pc');
     SOURCES.concat(['m08'], canKk() ? ['kk'] : []).forEach((k) => {
       const d = state[k] && state[k].data;
       if (!d) return;
+      // ĐT 3.4: bảng tải qua đường khác (máy chủ ↔ Google Sheet) — "chờ PC" và mốc không so được → tải lại qua đường đang dùng
+      if (DT_KEYS[k] && !!d.viaPc !== stPc) { if (!state.stale.has(k)) { state.stale.add(k); changed = true; } return; }
       d.pending = st.pending || {};
       const pc = stampIn(st.meta, k), mine = stampIn(d.meta, k);
       if (pc && pc > mine && !state.stale.has(k)) { state.stale.add(k); changed = true; }
@@ -5375,6 +5469,10 @@
     SOURCES.forEach(buildTonRows);
     switchTab(firstTab());
     if (!cfgOk()) openSettings(true);
+    // ĐT 3.4: hỏi thăm máy chủ nối thẳng (lúc mở, lúc quay lại app, mỗi phút trong giờ làm)
+    renderDt(); dtPing(true).then(() => { if (dt.up) checkUpdates(true); });
+    setInterval(() => { if (!document.hidden && dtHours()) { const was = dt.up; dtPing(false).then(() => { if (dt.up !== was) checkUpdates(true); }); } }, 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) dtPing(false); });
     // Báo cho live-update.js: giao diện đã khởi động xong → bản cập nhật vừa tải được CHỐT dùng tiếp.
     window.__KLANAN_READY = true;
   })();

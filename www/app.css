@@ -1181,3 +1181,25 @@ body.has-totalbar .multibar { bottom: calc(var(--tabbar-h) + var(--safe-bottom) 
 .tb-tx i { display: block; margin-top: 4px; color: var(--muted); font-style: normal; font-size: calc(12px * var(--fs, 1)); }
 .tb-empty, .tb-foot, .tb-note { font-size: calc(13px * var(--fs, 1)); }
 .tb-cfg { margin-bottom: 6px; }
+
+/* ===== ĐT 3.5: Ngày Julian (www/julian.js) ===== */
+.jl-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.jl-top button { min-width: 48px; height: 48px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); font-size: calc(15px * var(--fs, 1)); font-weight: 600; padding: 0 12px; }
+.jl-top b { min-width: 62px; text-align: center; font-size: calc(22px * var(--fs, 1)); font-variant-numeric: tabular-nums; }
+.jl-top #jlNay { margin-left: auto; }
+.jl-kq { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; padding: 10px 14px; border-radius: 14px; background: var(--cobalt-soft); font-weight: 600; }
+.jl-kq b { font-size: calc(30px * var(--fs, 1)); line-height: 1.1; color: var(--cobalt); font-variant-numeric: tabular-nums; }
+.jl-kq.loi { background: var(--red-soft); color: var(--red); }
+.jl-thang { position: sticky; top: var(--topbar-h, 86px); z-index: 10; display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; padding: 6px 0; background: var(--frost); }
+.jl-thang button { height: 40px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); font-size: calc(14px * var(--fs, 1)); font-weight: 600; padding: 0; }
+.jl-th { margin: 8px 0 12px; padding: 10px 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+.jl-th h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 4px 6px; font-size: calc(16px * var(--fs, 1)); }
+.jl-th h3 small { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.jl-g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
+.jl-g em { font-style: normal; font-size: calc(12px * var(--fs, 1)); font-weight: 600; color: var(--muted); }
+.jl-o { display: flex; flex-direction: column; align-items: center; padding: 4px 0; border-radius: 8px; }
+.jl-o small { font-size: calc(12px * var(--fs, 1)); color: var(--muted); }
+.jl-o b { font-size: calc(16px * var(--fs, 1)); font-variant-numeric: tabular-nums; }
+.jl-g .cn, .jl-o.cn small { color: var(--red); }
+.jl-o.nay { background: var(--green-soft); }
+.jl-o.chon { background: var(--amber-soft); box-shadow: inset 0 0 0 2px var(--amber); }

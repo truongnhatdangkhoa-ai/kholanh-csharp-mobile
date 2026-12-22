@@ -295,14 +295,15 @@
     if (t === 'phieu') return hasKho && canCreate();
     if (t === 'baocao') return REPORT_SRCS.some(canReport);
     if (t === 'm8') return canView('m08');
-    if (t === 'tools') return canC3d() || canScan() || canQr(); // tab Công cụ = Xếp cont 3D + Scan + Tạo mã QR
+    if (t === 'tools') return true; // tab Công cụ = Xếp cont 3D + Scan + Tạo mã QR (theo quyền) + Ngày Julian (ĐT 3.5: ai cũng xem được)
     if (t === 'c3d') return canC3d();   // màn con của Công cụ (không còn nút riêng ở thanh tab)
     if (t === 'scan') return canScan(); // màn con của Công cụ
     if (t === 'qr') return canQr();     // màn con của Công cụ (ĐT 0.17)
+    if (t === 'julian') return true;    // màn con của Công cụ (ĐT 3.5): bảng tra ngày, không có dữ liệu kho
     return false;
   }
   const firstTab = () => ['home', 'xuat', 'baocao', 'm8', 'tools'].find(tabOk) || 'home';
-  const TOOL_TABS = ['c3d', 'scan', 'qr'];
+  const TOOL_TABS = ['c3d', 'scan', 'qr', 'julian'];
   const tabBtnOf = (t) => (TOOL_TABS.includes(t) ? 'tools' : t === 'kk' ? 'xuat' : t); // Xếp cont / Scan sáng tab Công cụ
   function showTabUi() {
     document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('is-on', b.dataset.tab === tabBtnOf(state.tab)));
@@ -2472,6 +2473,7 @@
     if (state.tab === 'm8') renderM8();
     if (state.tab === 'baocao') renderBaoCao();
     if (window.C3DPhone) { if (state.tab === 'c3d') window.C3DPhone.show(); else window.C3DPhone.hide(); }
+    if (state.tab === 'julian' && window.JulianPhone) window.JulianPhone.show();
     if (window.QrPhone) { if (state.tab === 'qr') window.QrPhone.show(); else window.QrPhone.hide(); }
     if (window.ScanPhone) { if (state.tab === 'scan') window.ScanPhone.show(); else window.ScanPhone.hide(); }
     if (state.tab !== 'xuat' && state.tab !== 'kk') updateTotalBar(null);
@@ -2836,6 +2838,8 @@
       svg: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M8 9h8M8 12h8M8 15h5"/>' },
     { id: 'qr', name: 'Tạo mã QR', sub: 'Tạo mã đơn lẻ hoặc hàng loạt từ Excel, lưu / chia sẻ ảnh', ok: () => canQr(),
       svg: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M7 7h.01M17 7h.01M7 17h.01M14 14h2.5v2.5M20 14v.01M14 20h.01M17.5 20H20v-3.5"/>' },
+    { id: 'julian', name: 'Ngày Julian', sub: 'Số thứ tự ngày trong năm (001–365), đổi qua lại với ngày thường', ok: () => true,
+      svg: '<path d="M4 5.5h16V20H4zM4 10h16M8 3v4M16 3v4"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01"/>' },
   ];
   function renderTools() {
     // ĐT 0.9: thẻ công cụ dạng ô vuông 2 cột (hàng trên: icon trong ô + nút chuyển · dưới: tên + mô tả) — lớp mới tl-* (tên cũ tool-* bỏ để không dính CSS cũ trong bộ nhớ đệm)
@@ -4636,6 +4640,7 @@
     if (tab === 'tools') return []; // hub Công cụ không tải gì
     if (tab === 'c3d') return []; // Xếp cont 3D chạy tại chỗ, không tải gì
     if (tab === 'scan') return []; // Scan tài liệu chạy tại chỗ, không tải gì
+    if (tab === 'julian') return []; // Ngày Julian tính tại chỗ
     if (tab === 'qr') return []; // Tạo mã QR chạy tại chỗ, không tải gì
     if (tab === 'baocao') return SOURCES.filter((k) => k === 'm01' || k === 'm02'); // ĐT 3.0: thẻ tổng tồn An An / kho gửi (file báo cáo tải riêng — loadReports)
     return ['phieu', 'm02'];
@@ -5120,7 +5125,7 @@
     if (b) switchTab(b.dataset.tool);
   });
   document.querySelectorAll('[data-toolback]').forEach((b) => b.addEventListener('click', () => switchTab('tools')));
-  $('refreshBtn').addEventListener('click', () => { if (state.tab === 'c3d' || state.tab === 'scan' || state.tab === 'qr' || state.tab === 'tools') return; if (state.tab === 'baocao') loadReports(true); else { if (state.tab === 'home') loadLx(true); refresh(undefined, { dialog: true }); } });
+  $('refreshBtn').addEventListener('click', () => { if (state.tab === 'c3d' || state.tab === 'scan' || state.tab === 'qr' || state.tab === 'julian' || state.tab === 'tools') return; if (state.tab === 'baocao') loadReports(true); else { if (state.tab === 'home') loadLx(true); refresh(undefined, { dialog: true }); } });
   $('homeLx').addEventListener('click', (e) => {
     if (e.target.closest('[data-lxbadx]')) { lxBadDismiss(); return; }
     if (e.target.closest('[data-lxadd]')) { openLxQuick(lxq.loai); return; }

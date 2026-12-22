@@ -10,27 +10,31 @@
 //   dày đè lên / dính vào dòng vẫn đen đậm. Mặc định bật (80) ở Trắng đen + Màu mực; Chữ tay đã xóa hẳn ô li nên để 0. nhat = 0 → y hệt bản cũ.
 // PC 4.94 / ĐT 1.33: SỬA dòng kẻ đè số — (1) nét số thẳng đứng/ngắn ("1", "4", "7") không còn bị nhầm là dòng kẻ (ngưỡng dòng dài 5% → 12% cạnh ảnh);
 //   (2) nét bút ĐẬM HƠN HẲN mức xám của dòng kẻ (số nằm dọc theo / dính sát dòng) không bị nâng lên xám; mặc định làm nhạt 65 → 80.
+// ĐT 3.6 (cùng PC 1.464, src/KhoLanh.Core/Scan): CHỮ NÉT HƠN — ảnh giữ 3200 px, bản xuất 3000 px (≈ 257 dpi A4, ảnh nhỏ phóng ≤ 2 lần bằng Catmull-Rom); thông số net
+//   (độ nét chữ, sharpen); hàng chữ nhỏ không còn bị nhầm là dòng kẻ (lineMask / thinLines); PDF trang Trắng đen = lớp chữ 1 bit gấp đôi độ phân giải (in đen đặc, mép sắc).
 // 4 chế độ: Màu · Trắng đen (ưu tiên, để photo) · Chữ tay · Tùy chỉnh (Gốc / Màu / Xám / Đen trắng + các thanh trượt).
 (function (global) {
   'use strict';
   if (global.KLScan) return;
 
-  var MAX_SIDE = 2600;      // ảnh nguồn giữ tối đa (cạnh dài, px) — nét cho chữ khổ A4 (PC 0.26 / ĐT 0.11: 2000 → 2600)
+  var MAX_SIDE = 3200;      // ảnh nguồn giữ tối đa (cạnh dài, px) — ĐT 3.6: 2600 → 3200
+  var PRINT_SIDE = 3000;    // cạnh dài trang khi xuất / in (PC dùng 3508; điện thoại giảm bớt cho nhẹ RAM)
+  var DEFAULT_NET = 75;
   var PDF_MAX_PAGES = 60;   // PDF dài hơn: chỉ lấy 60 trang đầu (máy yếu / điện thoại)
 
   // Thông số xử lý (mỗi trang có bản riêng): kieu = mau | xam | bw | goc · bong 0–100 (khử bóng) · trang 0–100 (độ trắng nền)
-  // · dam 0–100 (độ đậm chữ) · li = xóa ô li / dòng kẻ · nhat 0–100 (làm NHẠT dòng kẻ, chữ đè lên dòng vẫn đen) · gam = độ đậm vùng chữ mờ (<1 đậm hơn).
+  // · dam 0–100 (độ đậm chữ) · li = xóa ô li / dòng kẻ · net 0–100 (độ nét chữ, 0 = như bản cũ) · nhat 0–100 (làm NHẠT dòng kẻ, chữ đè lên dòng vẫn đen) · gam = độ đậm vùng chữ mờ (<1 đậm hơn).
   var MODES = {
     mau: { ten: 'Màu', full: 'Chế độ tài liệu màu', tip: 'Tài liệu màu: khử bóng, làm trắng nền, giữ màu con dấu đỏ / bút xanh / hình ảnh.',
-           p: { kieu: 'mau', bong: 100, trang: 50, dam: 35, li: false, gam: 1, nhat: 0 } },
+           p: { kieu: 'mau', bong: 100, trang: 50, dam: 35, li: false, gam: 1, nhat: 0, net: DEFAULT_NET } },
     bw:  { ten: 'Trắng đen', full: 'Chế độ trắng đen để photo (ưu tiên)', tip: 'Ưu tiên để in / photo: nền trắng tuyệt đối, chữ đen đậm, dòng kẻ / ô li làm nhạt để chữ không lẫn với viền, tiết kiệm mực, file PDF nhỏ.',
-           p: { kieu: 'bw', bong: 100, trang: 55, dam: 50, li: false, gam: 1, nhat: 80 } },
+           p: { kieu: 'bw', bong: 100, trang: 55, dam: 50, li: false, gam: 1, nhat: 80, net: DEFAULT_NET } },
     muc: { ten: 'Màu mực', full: 'Chế độ giữ màu mực', tip: 'Nền trắng tuyệt đối, chữ giữ ĐÚNG MÀU bút (đen / xanh / đỏ) và đậm, rõ nét, dòng kẻ làm nhạt — hợp phiếu viết nhiều màu mực.',
-           p: { kieu: 'muc', bong: 100, trang: 55, dam: 50, li: false, gam: 1, nhat: 80 } },
+           p: { kieu: 'muc', bong: 100, trang: 55, dam: 50, li: false, gam: 1, nhat: 80, net: DEFAULT_NET } },
     tay: { ten: 'Chữ tay', full: 'Chế độ giữ nét chữ viết tay', tip: 'Vở / giấy ghi tay: giữ nét bút (cả nét mờ, bút chì), nền trắng, tự xóa ô li để chữ nổi rõ.',
-           p: { kieu: 'xam', bong: 100, trang: 60, dam: 60, li: true, gam: 0.8, nhat: 0 } },
+           p: { kieu: 'xam', bong: 100, trang: 60, dam: 60, li: true, gam: 0.8, nhat: 0, net: DEFAULT_NET } },
     tuy: { ten: 'Tùy chỉnh', full: 'Chế độ tùy chỉnh', tip: 'Tự chọn kiểu (Gốc / Màu / Xám / Đen trắng) và chỉnh từng thanh trượt.',
-           p: { kieu: 'xam', bong: 80, trang: 50, dam: 50, li: false, gam: 1, nhat: 0 } }
+           p: { kieu: 'xam', bong: 80, trang: 50, dam: 50, li: false, gam: 1, nhat: 0, net: DEFAULT_NET } }
   };
   var KIEU = { goc: 'Gốc', mau: 'Màu', muc: 'Màu mực', xam: 'Xám', bw: 'Đen trắng' };
   var DEFAULT_MODE = 'bw';
@@ -43,7 +47,7 @@
     for (k in b) o[k] = (p && p[k] != null) ? p[k] : b[k];
     o.kieu = KIEU[o.kieu] ? o.kieu : b.kieu;
     o.bong = clampN(o.bong, 0, 100); o.trang = clampN(o.trang, 0, 100); o.dam = clampN(o.dam, 0, 100);
-    o.gam = clampN(o.gam, 0.4, 1.6); o.li = !!o.li; o.nhat = clampN(o.nhat, 0, 100);
+    o.gam = clampN(o.gam, 0.4, 1.6); o.li = !!o.li; o.nhat = clampN(o.nhat, 0, 100); o.net = clampN(o.net, 0, 100);
     return o;
   }
 
@@ -100,7 +104,7 @@
         if (onProgress) onProgress(i, n);
         return doc.getPage(i).then(function (page) {
           var vp1 = page.getViewport({ scale: 1 });
-          var scale = Math.min(3, MAX_SIDE / Math.max(vp1.width, vp1.height));
+          var scale = Math.min(4, MAX_SIDE / Math.max(vp1.width, vp1.height));
           var vp = page.getViewport({ scale: scale }), c = canvasOf(vp.width, vp.height), x = c.getContext('2d');
           x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height);
           return page.render({ canvasContext: x, viewport: vp }).promise.then(function () { out.push(c); try { page.cleanup(); } catch (e) {} return next(); });
@@ -351,11 +355,11 @@
   }
 
   // Nắn thẳng góc: cắt tứ giác q (4 góc 0–1 theo ảnh nguồn: TL, TR, BR, BL) thành ảnh chữ nhật (phép biến đổi phối cảnh, nội suy song tuyến).
-  function warp(src, q, maxSide) {
+  function warp(src, q, maxSide, maxUp) {
     var W0 = src.width, H0 = src.height, P = q.map(function (p) { return { x: p.x * W0, y: p.y * H0 }; });
     var dist = function (a, b) { return Math.hypot(a.x - b.x, a.y - b.y); };
     var ow = (dist(P[0], P[1]) + dist(P[3], P[2])) / 2, oh = (dist(P[0], P[3]) + dist(P[1], P[2])) / 2;
-    var k = Math.min(1, (maxSide || MAX_SIDE) / Math.max(ow, oh, 1));
+    var k = Math.min(maxUp || 1, (maxSide || MAX_SIDE) / Math.max(ow, oh, 1)), cubic = maxUp > 1, cxw = [0, 0, 0, 0], cyw = [0, 0, 0, 0], jj, qy;
     ow = Math.max(2, Math.round(ow * k)); oh = Math.max(2, Math.round(oh * k));
     var out = canvasOf(ow, oh), octx = out.getContext('2d'), od = octx.createImageData(ow, oh), o = od.data;
     var sd = src.getContext('2d').getImageData(0, 0, W0, H0).data;
@@ -380,6 +384,18 @@
         var px = xx + 0.5, den = h6 * px + h7 * py + 1, sx = (h0 * px + h1 * py + h2) / den - 0.5, sy = (h3 * px + h4 * py + h5) / den - 0.5;
         if (sx < 0) sx = 0; else if (sx > W0 - 1) sx = W0 - 1; if (sy < 0) sy = 0; else if (sy > H0 - 1) sy = H0 - 1;
         var x0 = sx | 0, y0 = sy | 0, x1 = x0 + 1 < W0 ? x0 + 1 : x0, y1 = y0 + 1 < H0 ? y0 + 1 : y0, tx = sx - x0, ty = sy - y0;
+        if (cubic) { // bản xuất / in: Catmull-Rom — không nhòe thêm như nội suy song tuyến
+          cubicW(tx, cxw); cubicW(ty, cyw);
+          var wx0 = cxw[0], wx1 = cxw[1], wx2 = cxw[2], wx3 = cxw[3], c0 = (x0 > 0 ? x0 - 1 : 0) * 4, c1 = x0 * 4, c2 = x1 * 4, c3 = (x0 + 2 < W0 ? x0 + 2 : W0 - 1) * 4, sr = 0, sg = 0, sb = 0, wy;
+          for (jj = 0; jj < 4; jj++) {
+            qy = y0 + jj - 1; qy = (qy < 0 ? 0 : qy > H0 - 1 ? H0 - 1 : qy) * W0 * 4; wy = cyw[jj];
+            sr += wy * (sd[qy + c0] * wx0 + sd[qy + c1] * wx1 + sd[qy + c2] * wx2 + sd[qy + c3] * wx3);
+            sg += wy * (sd[qy + c0 + 1] * wx0 + sd[qy + c1 + 1] * wx1 + sd[qy + c2 + 1] * wx2 + sd[qy + c3 + 1] * wx3);
+            sb += wy * (sd[qy + c0 + 2] * wx0 + sd[qy + c1 + 2] * wx1 + sd[qy + c2 + 2] * wx2 + sd[qy + c3 + 2] * wx3);
+          }
+          o[p4] = sr; o[p4 + 1] = sg; o[p4 + 2] = sb;
+          o[p4 + 3] = 255; continue;
+        }
         var i00 = (y0 * W0 + x0) * 4, i10 = (y0 * W0 + x1) * 4, i01 = (y1 * W0 + x0) * 4, i11 = (y1 * W0 + x1) * 4;
         for (c = 0; c < 3; c++) {
           var a0 = sd[i00 + c] + (sd[i10 + c] - sd[i00 + c]) * tx, a1 = sd[i01 + c] + (sd[i11 + c] - sd[i01 + c]) * tx;
@@ -391,6 +407,9 @@
     octx.putImageData(od, 0, 0);
     return out;
   }
+
+  // Trọng số nội suy Catmull-Rom cho 4 điểm quanh vị trí lẻ t (0–1).
+  function cubicW(t, w) { var t2 = t * t, t3 = t2 * t; w[0] = -0.5 * t3 + t2 - 0.5 * t; w[1] = 1.5 * t3 - 2.5 * t2 + 1; w[2] = -1.5 * t3 + 2 * t2 + 0.5 * t; w[3] = 0.5 * t3 - 0.5 * t2; }
 
   // ================================================================== BƯỚC 2 — khử bóng, làm trắng nền
   // Ước lượng ĐỘ SÁNG NỀN GIẤY tại mỗi điểm (ảnh thu nhỏ ~600px): trung bình theo ô → phép "đóng" (cực đại rồi cực tiểu, cửa sổ ≈ 1.2%
@@ -414,7 +433,19 @@
     var n = W * H, ink = new Uint8Array(n), lm = new Uint8Array(n), i, x, y, lh = sep ? new Uint8Array(n) : null, lv = sep ? new Uint8Array(n) : null;
     for (i = 0; i < n; i++) ink[i] = nv[i] < thr ? 1 : 0;
     var T = Math.max(3, Math.round(Math.max(W, H) * 0.004)), Lh = Math.max(60, Math.round(W * 0.12)), Lv = Math.max(60, Math.round(H * 0.12)); // ≥ 12% cạnh ảnh: nét số thẳng ("1", "4", "7"), gạch chân ngắn không bị nhầm là dòng kẻ
-    var run = function (get, len, stride, lineLen, nbA, nbB, set) {
+    // ĐT 3.6: hàng chữ nhỏ bị nhòe dính thành vệt dài cũng trông như dòng kẻ → chữ bị xóa / làm nhạt. Đoạn NGANG chưa tới 60% trang mà quá nửa số điểm
+    // có nét khác kề bên (≤ ~1,5 mm) hoặc dày > ~0,75 mm thì là chữ, bỏ qua. Dòng kẻ suốt trang và đường kẻ dọc giữ cách nhận cũ.
+    var M = Math.max(W, H), D = Math.max(6, Math.round(M * 0.005)), TK = Math.max(5, Math.round(M * 0.0025));
+    var textLike = function (p) {
+      var th = 1, near = false, dir, k, q, g, y0 = (p / W) | 0;
+      for (dir = -1; dir <= 1; dir += 2) {
+        k = y0 + dir; q = p + dir * W;
+        while (k >= 0 && k < H && ink[q] && th <= TK) { th++; k += dir; q += dir * W; }
+        for (g = 0; g < D && !near && k >= 0 && k < H; g++, k += dir, q += dir * W) if (ink[q]) near = true;
+      }
+      return near || th > TK;
+    };
+    var run = function (get, len, text, lineLen, nbA, nbB, set) {
       // quét 1 hàng / cột: get(k) = có mực; chỉ ghi những đoạn dài ≥ lineLen và không nằm trong mảng dày
       var k = 0, st, en, gap, thick, j;
       while (k < len) {
@@ -423,20 +454,22 @@
         while (k < len) { if (get(k)) { en = k; gap = 0; } else if (++gap > 4) break; k++; }
         if (en - st + 1 >= lineLen) {
           thick = 0; for (j = st; j <= en; j++) if (nbA(j) || nbB(j)) thick++;
-          if (thick < (en - st + 1) * 0.4) for (j = st; j <= en; j++) set(j);
+          var ok = thick < (en - st + 1) * 0.4;
+          if (ok && text && en - st + 1 < len * 0.6) { var c = 0, tl = 0; for (j = st; j <= en; j++) if (get(j)) { c++; if (text(j)) tl++; } ok = tl <= c * 0.5; }
+          if (ok) for (j = st; j <= en; j++) set(j);
         }
         k = en + 1;
       }
     };
     for (y = 0; y < H; y++) (function (yy) {
       var row = yy * W, ya = yy - (T + 1), yb = yy + (T + 1);
-      run(function (k) { return ink[row + k]; }, W, 1, Lh,
+      run(function (k) { return ink[row + k]; }, W, function (k) { return textLike(row + k); }, Lh,
         function (k) { return ya >= 0 && ink[ya * W + k]; }, function (k) { return yb < H && ink[yb * W + k]; },
         function (k) { lm[row + k] = 1; if (lh) lh[row + k] = 1; });
     })(y);
     for (x = 0; x < W; x++) (function (xx) {
       var xa = xx - (T + 1), xb = xx + (T + 1);
-      run(function (k) { return ink[k * W + xx]; }, H, W, Lv,
+      run(function (k) { return ink[k * W + xx]; }, H, null, Lv,
         function (k) { return xa >= 0 && ink[k * W + xa]; }, function (k) { return xb < W && ink[k * W + xb]; },
         function (k) { lm[k * W + xx] = 1; if (lv) lv[k * W + xx] = 1; });
     })(x);
@@ -464,22 +497,21 @@
         if (lo >= 0) c -= a[row + lo];
       }
     }
-    for (x = 0; x < W; x++) {
-      c = 0;
-      for (y = 0; y <= ry && y < H; y++) c += t[y * W + x];
-      for (y = 0; y < H; y++) {
-        o[y * W + x] = c > 0 ? 1 : 0;
-        hi = y + ry + 1; lo = y - ry;
-        if (hi < H) c += t[hi * W + x];
-        if (lo >= 0) c -= t[lo * W + x];
-      }
+    var cnt = new Int32Array(W); // chiều dọc: đếm mọi cột cùng lúc, đi theo hàng → nhanh hơn hẳn trên ảnh lớn
+    for (y = 0; y <= ry && y < H; y++) { row = y * W; for (x = 0; x < W; x++) cnt[x] += t[row + x]; }
+    for (y = 0; y < H; y++) {
+      row = y * W; for (x = 0; x < W; x++) if (cnt[x] > 0) o[row + x] = 1;
+      hi = y + ry + 1; lo = y - ry;
+      if (hi < H) { hi *= W; for (x = 0; x < W; x++) cnt[x] += t[hi + x]; }
+      if (lo >= 0) { lo *= W; for (x = 0; x < W; x++) cnt[x] -= t[lo + x]; }
     }
     return o;
   }
   // Dòng kẻ MẢNH, đứt đoạn, có thể hơi nghiêng: gộp các mẩu mảnh (thin) thành vùng liền (bắc cầu khe ≤ ~2·rx theo chiều dòng, ±1 điểm theo
   // chiều vuông góc), giữ vùng nào DÀI (≥ minLen) mà HẸP so với chiều dài (bề ngang ≤ 12% chiều dài, tối thiểu 6 điểm) → đó là dòng kẻ.
   // horiz: true = dòng ngang (quét theo x), false = dòng dọc. Trả mặt nạ gồm chính các điểm mảnh thuộc vùng được giữ.
-  function thinLines(thin, W, H, horiz, minLen, rr) {
+  // ĐT 3.6: ink (chỉ truyền cho dòng ngang) — hàng chữ nhỏ có nét khác kề ngay trên / dưới, dòng kẻ thật thì sát bên là giấy trống → quá nửa điểm có nét kề thì là chữ.
+  function thinLines(thin, ink, W, H, horiz, minLen, rr) {
     var n = W * H, br = horiz ? dilateBin(thin, W, H, rr, 1) : dilateBin(thin, W, H, 1, rr), lab = new Int32Array(n), stack = new Int32Array(n), i, q, sp, cur = 0, cx, cy, d, nx, ny;
     var good = [0], out = new Uint8Array(n), x0, x1, y0, y1, len, wid;
     for (i = 0; i < n; i++) {
@@ -497,7 +529,18 @@
       len = horiz ? x1 - x0 + 1 : y1 - y0 + 1; wid = horiz ? y1 - y0 + 1 : x1 - x0 + 1;
       good[cur] = (len >= minLen && wid <= Math.max(6, len * 0.12)) ? 1 : 0;
     }
-    for (i = 0; i < n; i++) if (thin[i] && good[lab[i]]) out[i] = 1;
+    var D = Math.max(6, Math.round(Math.max(W, H) * 0.005)), tot = new Uint32Array(cur + 1), near = new Uint32Array(cur + 1), dir, k, g, hit;
+    if (ink) for (i = 0; i < n; i++) {
+      if (!thin[i] || !good[lab[i]]) continue;
+      tot[lab[i]]++; hit = false;
+      for (dir = -1; dir <= 1 && !hit; dir += 2) {
+        k = ((i / W) | 0) + dir; q = i + dir * W;
+        while (k >= 0 && k < H && ink[q]) { k += dir; q += dir * W; }
+        for (g = 0; g < D && !hit && k >= 0 && k < H; g++, k += dir, q += dir * W) if (ink[q]) hit = true;
+      }
+      if (hit) near[lab[i]]++;
+    }
+    for (i = 0; i < n; i++) if (thin[i] && good[lab[i]] && near[lab[i]] * 2 <= tot[lab[i]]) out[i] = 1;
     return out;
   }
   // Mặt nạ DÒNG KẺ CẦN LÀM NHẠT (không xóa, chỉ đánh dấu để nhạt đi). Hai nguồn:
@@ -519,7 +562,7 @@
       x = 0; while (x < W) { if (!ink[y * W + x]) { x++; continue; } st = x; while (x < W && ink[y * W + x]) x++; if (x - st <= tmax) for (k = st; k < x; k++) ht[y * W + k] = 1; }
     }
     var rr = Math.max(5, Math.round(M * 0.003)), Lh = Math.max(48, Math.round(W * 0.02)), Lv = Math.max(48, Math.round(H * 0.02));
-    var lhT = thinLines(vt, W, H, true, Lh, rr), lvT = thinLines(ht, W, H, false, Lv, rr);
+    var lhT = thinLines(vt, ink, W, H, true, Lh, rr), lvT = thinLines(ht, null, W, H, false, Lv, rr);
     // ---- bảo vệ nét chữ: lõi nét bút (mực dày ≥ 3 điểm, không thuộc dòng dày) → điểm dòng mảnh sát lõi (≤ ~0,25 mm) giữ nguyên, không làm nhạt
     var z0 = new Uint8Array(n); for (i = 0; i < n; i++) z0[i] = (lh[i] | lv[i]);
     z0 = dilateBin(z0, W, H, 1);
@@ -570,8 +613,37 @@
     return out;
   }
 
+  // Làm mờ hộp 2 lượt trên số nguyên (giá trị × 128) — đỡ RAM hơn Float32 cho ảnh lớn. src: Uint8 (scale 128) → Uint16.
+  function blur16(nv, W, H, r) {
+    var n = W * H, a = new Uint16Array(n), t = new Uint16Array(n), win = 2 * r + 1, x, y, s, row, pass, i;
+    for (i = 0; i < n; i++) a[i] = nv[i] * 128;
+    var sum = new Float64Array(W);
+    for (pass = 0; pass < 2; pass++) {
+      for (y = 0; y < H; y++) {
+        row = y * W; s = a[row] * r; for (x = 0; x <= r; x++) s += a[row + (x < W ? x : W - 1)];
+        for (x = 0; x < W; x++) { t[row + x] = s / win + 0.5; s += a[row + (x + r + 1 < W ? x + r + 1 : W - 1)] - a[row + (x - r > 0 ? x - r : 0)]; }
+      }
+      for (x = 0; x < W; x++) { s = t[x] * r; for (y = 0; y <= r; y++) s += t[(y < H ? y : H - 1) * W + x]; sum[x] = s; }
+      for (y = 0; y < H; y++) { // cột: đi theo từng hàng cho thuận bộ nhớ đệm
+        row = y * W; var up = (y + r + 1 < H ? y + r + 1 : H - 1) * W, dn = (y - r > 0 ? y - r : 0) * W;
+        for (x = 0; x < W; x++) { a[row + x] = sum[x] / win + 0.5; sum[x] += t[up + x] - t[dn + x]; }
+      }
+    }
+    return a;
+  }
+  // LÀM NÉT CHỮ (như Sharpen của PC): cộng lại phần chênh với bản làm mờ ở 2 cỡ — mép nét và chữ nhòe do rung tay; chênh nhỏ (nhiễu, vân giấy) bỏ qua → nền sạch.
+  function sharpen(nv, W, H, net) {
+    var n = W * H, M = Math.max(W, H), o = new Uint8ClampedArray(n), i, v, d, k1 = 1.6 * net / 100, k2 = net / 100, add = new Int16Array(n), b;
+    b = blur16(nv, W, H, Math.max(1, Math.round(M / 1750)));
+    for (i = 0; i < n; i++) { d = nv[i] - b[i] / 128; d = d > 5 ? d - 5 : d < -5 ? d + 5 : 0; add[i] = k1 * d * 16; }
+    b = blur16(nv, W, H, Math.max(2, Math.round(M / 580)));
+    for (i = 0; i < n; i++) { v = nv[i]; d = v - b[i] / 128; d = d > 5 ? d - 5 : d < -5 ? d + 5 : 0; o[i] = v + add[i] / 16 + k2 * d; }
+    return o;
+  }
+
   // ================================================================== BƯỚC 3 — bản in (làm trắng nền, chữ đen, tăng tương phản)
-  function enhance(c, p) {
+  // mid (tùy chọn): nhận kết quả trung gian để tạo lớp chữ 1 bit cho PDF — khi có mid thì không vẽ lại canvas.
+  function enhance(c, p, mid) {
     var W = c.width, H = c.height, ctx = c.getContext('2d'), id = ctx.getImageData(0, 0, W, H), d = id.data, n = W * H;
     var i, x, y, ch, v, lum = lumOfData(d, n), mui = p.kieu === 'muc', color = p.kieu === 'mau' || mui, bw = p.kieu === 'bw';
     var s = p.bong / 100, bg = s > 0 ? backgroundMap(lum, W, H) : null;
@@ -608,14 +680,17 @@
     var rm = p.li ? lineMask(nv, W, H, Math.min(250, hi + 22)) : null;
     // LÀM NHẠT dòng kẻ (không xóa): dòng thành xám nhạt, nét chữ đè lên / dính dòng vẫn đen đậm → in ra chữ không lẫn với viền
     var fm = (!p.li && p.nhat > 0) ? fadeMask(nv, W, H, Math.min(250, hi + 22), Math.min(200, lo + 0.45 * (hi - lo))) : null, fl = Math.round(90 + 165 * p.nhat / 100);
+    var nv0 = nv; if (p.net > 0) nv = sharpen(nv, W, H, p.net); // làm nét SAU khi dò dòng kẻ
+    if (mid) { mid.nv = nv; mid.lut = lut; mid.rm = rm; mid.fm = fm; mid.th = th; mid.fl = fl; return c; }
     var wbal = [1, 1, 1];
     if (color) { // CÂN MÀU GIẤY: chia riêng từng kênh theo màu phần sáng nhất (giấy ngả vàng / đèn vàng → trắng; con dấu đỏ, bút xanh giữ màu)
-      var hst = new Uint32Array(256); for (i = 0; i < n; i += 3) hst[nv[i]]++;
+      var hst = new Uint32Array(256); for (i = 0; i < n; i += 3) hst[nv0[i]]++;
       var tot = 0, cut = 255, need = Math.ceil(n / 3) * 0.3; for (; cut > 0; cut--) { tot += hst[cut]; if (tot >= need) break; }
       var sr = 0, sg = 0, sb = 0, sl = 0, p4;
-      for (i = 0, p4 = 0; i < n; i += 3, p4 += 12) if (nv[i] >= cut) { sr += d[p4] * kk[i]; sg += d[p4 + 1] * kk[i]; sb += d[p4 + 2] * kk[i]; sl += nv[i]; }
+      for (i = 0, p4 = 0; i < n; i += 3, p4 += 12) if (nv0[i] >= cut) { sr += d[p4] * kk[i]; sg += d[p4 + 1] * kk[i]; sb += d[p4 + 2] * kk[i]; sl += nv0[i]; }
       if (sl > 0) { var cl = function (q) { return q < 0.7 ? 0.7 : q > 1.3 ? 1.3 : q; }; wbal = [cl(sr / sl), cl(sg / sl), cl(sb / sl)]; }
     }
+    if (color && p.net > 0) for (i = 0; i < n; i++) if (nv0[i]) kk[i] *= nv[i] / nv0[i]; // 3 kênh cùng tỉ lệ → nét mà không đổi màu mực
     var o4;
     for (i = 0, o4 = 0; i < n; i++, o4 += 4) {
       if (rm && rm[i]) { d[o4] = d[o4 + 1] = d[o4 + 2] = 255; continue; }
@@ -635,46 +710,106 @@
     return c;
   }
 
-  // Xử lý 1 trang → canvas mới. opt: { quad, rot, mode, p, maxSide } — quad: 4 góc cắt (0–1) hoặc rỗng = cả ảnh.
+  // Cắt + xoay, chưa làm sạch. print = bản xuất / in: phóng tới PRINT_SIDE (≤ 2 lần) nếu ảnh nhỏ hơn.
+  function prepare(src, opt, print) {
+    var c, full = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }], maxSide = opt.maxSide || MAX_SIDE;
+    if (print) c = (opt.quad || Math.max(src.width, src.height) < PRINT_SIDE) ? warp(src, opt.quad || full, PRINT_SIDE, 2) : scale(src, PRINT_SIDE);
+    else c = opt.quad ? warp(src, opt.quad, maxSide) : scale(src, maxSide);
+    c = rotate(c, opt.rot || 0);
+    return c === src ? copyCanvas(src) : c;
+  }
+  // Xử lý 1 trang → canvas mới. opt: { quad, rot, mode, p, maxSide, print } — quad: 4 góc cắt (0–1) hoặc rỗng = cả ảnh; print = bản xuất / in (kiểu Gốc giữ nguyên cỡ).
   function process(src, opt) {
     opt = opt || {};
-    var maxSide = opt.maxSide || MAX_SIDE;
-    var c = opt.quad ? warp(src, opt.quad, maxSide) : scale(src, maxSide);
-    c = rotate(c, opt.rot || 0);
-    if (c === src) c = copyCanvas(src);
-    var p = resolveParams(opt.mode, opt.p);
-    if (p.kieu === 'goc') return c;
-    return enhance(c, p);
+    var p = resolveParams(opt.mode, opt.p), c = prepare(src, opt, opt.print && p.kieu !== 'goc');
+    return p.kieu === 'goc' ? c : enhance(c, p);
+  }
+  // Trang Trắng đen để IN: lớp chữ 1 bit gấp đôi độ phân giải (bit 1 = mực đen) + lớp dòng kẻ nhạt (bit 1 = tô xám lineGray). Mỗi hàng tròn byte.
+  function processBw(src, opt) {
+    var c = prepare(src, opt || {}, true), W = c.width, H = c.height, n = W * H, m = {}, i, x, y, k;
+    enhance(c, resolveParams(opt.mode, opt.p), m); c.width = c.height = 1;
+    var t = m.nv, line = null, ls = (W + 7) >> 3;
+    if (m.rm) for (i = 0; i < n; i++) if (m.rm[i]) t[i] = 255;
+    if (m.fm) for (y = 0, i = 0; y < H; y++) for (x = 0; x < W; x++, i++) {
+      if (!m.fm[i]) continue;
+      if (m.lut[t[i]] < m.fl) { if (!line) line = new Uint8Array(ls * H); line[y * ls + (x >> 3)] |= 0x80 >> (x & 7); }
+      t[i] = 255;
+    }
+    // phóng 2 lần Catmull-Rom rồi cắt ngưỡng (điểm ra lệch ±1/4 điểm ảnh gốc)
+    var W2 = W * 2, H2 = H * 2, st = (W2 + 7) >> 3, bits = new Uint8Array(st * H2), row = new Float32Array(W + 4), th = m.th, y2, d, o, p0, p1, pm, pp;
+    var a0 = -0.0234375, a1 = 0.2265625, a2 = 0.8671875, a3 = -0.0703125, R = function (v) { return (v < 0 ? 0 : v > H - 1 ? H - 1 : v) * W; };
+    for (y2 = 0; y2 < H2; y2++) {
+      y = y2 >> 1; d = (y2 & 1) ? 1 : -1; p0 = R(y); p1 = R(y + d); pm = R(y - d); pp = R(y + 2 * d); o = y2 * st;
+      for (x = 0; x < W; x++) row[x + 2] = a2 * t[p0 + x] + a1 * t[p1 + x] + a3 * t[pm + x] + a0 * t[pp + x];
+      row[0] = row[1] = row[2]; row[W + 2] = row[W + 3] = row[W + 1];
+      for (x = 0; x < W; x++) {
+        k = x + 2;
+        if (a2 * row[k] + a1 * row[k - 1] + a3 * row[k + 1] + a0 * row[k - 2] < th) bits[o + (x >> 2)] |= 0x80 >> ((2 * x) & 7);
+        if (a2 * row[k] + a1 * row[k + 1] + a3 * row[k - 1] + a0 * row[k + 2] < th) bits[o + (x >> 2)] |= 0x80 >> ((2 * x + 1) & 7);
+      }
+    }
+    return { w: W2, h: H2, bits: bits, lineW: W, lineH: H, line: line, lineGray: m.fl };
   }
 
-  // Xuất PDF. pages: [{ getSource: () => Promise<canvas>, quad, rot, mode, p }]; opt.format: 'a4' | 'fit'
+  // Nén Flate bằng trình duyệt; mỗi hàng ghi phần khác hàng trên (bộ dự đoán PNG "Up") → trang chữ nhỏ hơn hẳn.
+  function deflateBits(bits, stride, h) {
+    var raw = new Uint8Array((stride + 1) * h), y, x, a, b;
+    for (y = 0; y < h; y++) { a = y * (stride + 1); b = y * stride; raw[a] = 2; for (x = 0; x < stride; x++) raw[a + 1 + x] = bits[b + x] - (y ? bits[b - stride + x] : 0); }
+    return new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer().then(function (r) { return new Uint8Array(r); });
+  }
+  function canDeflate() { try { return !!(global.CompressionStream && new CompressionStream('deflate') && Blob.prototype.stream); } catch (e) { return false; } }
+
+  // Xuất PDF (tự ghi, không cần jsPDF — như JpegPdf của PC). pages: [{ getSource: () => Promise<canvas>, quad, rot, mode, p }]; opt.format: 'a4' | 'fit'.
+  // Trang Trắng đen → lớp chữ 1 bit; trang khác (hoặc trình duyệt cũ không có CompressionStream) → JPEG.
   function buildPdf(pages, opt, ensureJsPdf, onProgress) {
     opt = opt || {};
-    return Promise.resolve(ensureJsPdf()).then(function () {
-      var J = global.jspdf && global.jspdf.jsPDF; if (!J) throw new Error('Thiếu thư viện tạo PDF (jsPDF).');
-      var doc = null, i = 0, a4 = opt.format !== 'fit';
-      function next() {
-        if (i >= pages.length) return doc;
-        var pg = pages[i++]; if (onProgress) onProgress(i, pages.length);
-        return Promise.resolve(pg.getSource()).then(function (src) {
-          var c = process(src, { quad: pg.quad, rot: pg.rot, mode: pg.mode, p: pg.p, maxSide: MAX_SIDE });
-          var land = c.width > c.height, q = resolveParams(pg.mode, pg.p).kieu === 'bw' ? 0.8 : 0.85;
-          var url = c.toDataURL('image/jpeg', q);
-          var pw, ph, w, h, x0, y0;
-          if (a4) { pw = land ? 297 : 210; ph = land ? 210 : 297; var k = Math.min(pw / c.width, ph / c.height); w = c.width * k; h = c.height * k; x0 = (pw - w) / 2; y0 = (ph - h) / 2; }
-          else { pw = c.width * 0.75; ph = c.height * 0.75; w = pw; h = ph; x0 = 0; y0 = 0; }
-          var unit = a4 ? 'mm' : 'pt', orient = land ? 'l' : 'p';
-          if (!doc) doc = new J({ orientation: orient, unit: unit, format: a4 ? 'a4' : [pw, ph], compress: true });
-          else doc.addPage(a4 ? 'a4' : [pw, ph], orient);
-          doc.addImage(url, 'JPEG', x0, y0, w, h, undefined, 'FAST');
+    var parts = [], pos = 0, offs = [], enc = new TextEncoder(), i = 0, n = pages.length, a4 = opt.format !== 'fit', bwOk = canDeflate();
+    var put = function (b) { if (typeof b === 'string') b = enc.encode(b); parts.push(b); pos += b.size != null ? b.size : b.length; };
+    var F = function (v) { return String(Math.round(v * 1000) / 1000); };
+    var obj = function (id, list) { offs[id] = pos; put(id + ' 0 obj\n'); list.forEach(put); put('\nendobj\n'); };
+    var utf16 = function (t) { var h = 'FEFF', k; for (k = 0; k < t.length; k++) h += ('000' + t.charCodeAt(k).toString(16)).slice(-4); return '<' + h.toUpperCase() + '>'; };
+    var mask = function (id, w, h, bits) {
+      return deflateBits(bits, (w + 7) >> 3, h).then(function (z) {
+        obj(id, ['<< /Type /XObject /Subtype /Image /ImageMask true /Width ' + w + ' /Height ' + h + ' /BitsPerComponent 1 /Decode [1 0] /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 1 /Columns ' + w + ' >> /Length ' + z.length + ' >>\nstream\n', z, '\nendstream']);
+      });
+    };
+    var kids = pages.map(function (_, k) { return (4 + k * 4) + ' 0 R'; }).join(' ');
+    put('%PDF-1.4\n'); put(new Uint8Array([0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+    obj(1, ['<< /Type /Catalog /Pages 2 0 R >>']);
+    obj(2, ['<< /Type /Pages /Kids [' + kids + '] /Count ' + n + ' >>']);
+    obj(3, ['<< /Producer (Kho Lanh - Scan tai lieu) /Title ' + utf16(opt.title || '') + ' >>']);
+    function pageObjs(pid, W, H, bw) { // trang + nội dung; ảnh ghi riêng ở pid + 1 (chính), pid + 2 (dòng kẻ)
+      var land = W > H, pw, ph, k, w, h, x0 = 0, y0 = 0, line = bw && bw.line;
+      if (a4) { pw = land ? 841.89 : 595.28; ph = land ? 595.28 : 841.89; k = Math.min(pw / W, ph / H); w = W * k; h = H * k; x0 = (pw - w) / 2; y0 = (ph - h) / 2; }
+      else { k = 841.89 / Math.max(W, H); pw = w = W * k; ph = h = H * k; } // vừa khít ảnh: cạnh dài bằng cạnh dài A4
+      var cm = F(w) + ' 0 0 ' + F(h) + ' ' + F(x0) + ' ' + F(y0) + ' cm';
+      var ct = !bw ? 'q ' + cm + ' /Im0 Do Q' : (line ? 'q ' + F(bw.lineGray / 255) + ' g ' + cm + ' /Im1 Do Q ' : '') + 'q 0 g ' + cm + ' /Im0 Do Q';
+      obj(pid, ['<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + F(pw) + ' ' + F(ph) + '] /Resources << /XObject << /Im0 ' + (pid + 1) + ' 0 R' + (line ? ' /Im1 ' + (pid + 2) + ' 0 R' : '') + ' >> >> /Contents ' + (pid + 3) + ' 0 R >>']);
+      if (!line) obj(pid + 2, ['null']);
+      obj(pid + 3, ['<< /Length ' + ct.length + ' >>\nstream\n' + ct + '\nendstream']);
+    }
+    function next() {
+      if (i >= n) return Promise.resolve();
+      var pg = pages[i], pid = 4 + i * 4; i++; if (onProgress) onProgress(i, n);
+      return new Promise(function (r) { setTimeout(r, 0); }).then(function () { return pg.getSource(); }).then(function (src) {
+        var o = { quad: pg.quad, rot: pg.rot, mode: pg.mode, p: pg.p, print: true };
+        if (bwOk && resolveParams(pg.mode, pg.p).kieu === 'bw') {
+          var b = processBw(src, o); pageObjs(pid, b.w, b.h, b);
+          return mask(pid + 1, b.w, b.h, b.bits).then(function () { return b.line ? mask(pid + 2, b.lineW, b.lineH, b.line) : null; });
+        }
+        var c = process(src, o), W = c.width, H = c.height;
+        return toBlob(c, 'image/jpeg', 0.9).then(function (jpg) {
           c.width = c.height = 1; // nhả bộ nhớ sớm (điện thoại)
-          return next();
+          pageObjs(pid, W, H, null);
+          obj(pid + 1, ['<< /Type /XObject /Subtype /Image /Width ' + W + ' /Height ' + H + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpg.size + ' >>\nstream\n', jpg, '\nendstream']);
         });
-      }
-      return next();
-    }).then(function (doc) {
-      if (opt.title) try { doc.setProperties({ title: opt.title, creator: 'Kho Lạnh — Scan tài liệu' }); } catch (e) {}
-      return doc.output('blob');
+      }).then(next);
+    }
+    return next().then(function () {
+      var xref = pos, cnt = 4 + n * 4, k, t = 'xref\n0 ' + cnt + '\n0000000000 65535 f \n';
+      for (k = 1; k < cnt; k++) t += ('000000000' + offs[k]).slice(-10) + ' 00000 n \n';
+      put(t + 'trailer\n<< /Size ' + cnt + ' /Root 1 0 R /Info 3 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+      return new Blob(parts, { type: 'application/pdf' });
     });
   }
 
@@ -682,10 +817,10 @@
   function defaultQuad() { return [{ x: 0.06, y: 0.06 }, { x: 0.94, y: 0.06 }, { x: 0.94, y: 0.94 }, { x: 0.06, y: 0.94 }]; }
 
   global.KLScan = {
-    MODES: MODES, KIEU: KIEU, DEFAULT_MODE: DEFAULT_MODE, MAX_SIDE: MAX_SIDE, resolveParams: resolveParams,
+    MODES: MODES, KIEU: KIEU, DEFAULT_MODE: DEFAULT_MODE, MAX_SIDE: MAX_SIDE, PRINT_SIDE: PRINT_SIDE, DEFAULT_NET: DEFAULT_NET, resolveParams: resolveParams,
     isPdf: isPdf, decodeImage: decodeImage, pdfToCanvases: pdfToCanvases,
     detectQuad: detectQuad, defaultQuad: defaultQuad, warp: warp,
-    process: process, rotate: rotate, scale: scale, toBlob: toBlob, buildPdf: buildPdf, canvasOf: canvasOf,
+    process: process, processBw: processBw, rotate: rotate, scale: scale, toBlob: toBlob, buildPdf: buildPdf, canvasOf: canvasOf,
     _t: { backgroundMap: backgroundMap, lineMask: lineMask, fadeMask: fadeMask, enhance: enhance } // dùng cho kiểm thử
   };
 })(window);

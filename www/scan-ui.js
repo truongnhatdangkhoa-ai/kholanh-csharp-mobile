@@ -134,6 +134,7 @@
             '<label class="sc-rg"><span>Khử bóng <b id="scSVal"></b></span><input type="range" id="scS" min="0" max="100" step="1"></label>' +
             '<label class="sc-rg"><span>Độ trắng nền <b id="scBVal"></b></span><input type="range" id="scB" min="0" max="100" step="1"></label>' +
             '<label class="sc-rg"><span>Độ đậm chữ <b id="scCVal"></b></span><input type="range" id="scC" min="0" max="100" step="1"></label>' +
+            '<label class="sc-rg" title="Làm sắc mép chữ, cứu chữ nhòe do rung tay / ảnh nhỏ. Ảnh nhiều hạt thì giảm bớt; 0 = tắt"><span>Độ nét chữ <b id="scKVal"></b></span><input type="range" id="scK" min="0" max="100" step="1"></label>' +
             '<label class="sc-chk"><input type="checkbox" id="scLi"><span>Xóa ô li / dòng kẻ <small>(giữ nét chữ cắt ngang)</small></span></label>' +
             '<label class="sc-rg" id="scNRow" title="Dòng kẻ / ô li thành xám nhạt, chữ viết đè lên hoặc dính vào dòng vẫn đen đậm → in ra chữ không bị lẫn với viền"><span>Làm nhạt dòng kẻ <b id="scNVal"></b></span><input type="range" id="scN" min="0" max="100" step="1"></label>' +
             '<div class="sc-row"><button type="button" class="sc-link" data-act="apply-all">Áp dụng cho mọi trang</button><button type="button" class="sc-link" data-act="reset">' + svg('reset') + 'Mặc định</button></div>' +
@@ -307,7 +308,7 @@
       $('scKieu').hidden = pg.mode !== 'tuy';
       root.querySelectorAll('#scKieu button').forEach(function (b) { b.classList.toggle('is-on', b.dataset.kieu === p.kieu); });
       $('scSliders').classList.toggle('is-off', p.kieu === 'goc');
-      $('scS').value = p.bong; $('scB').value = p.trang; $('scC').value = p.dam; $('scLi').checked = !!p.li;
+      $('scS').value = p.bong; $('scB').value = p.trang; $('scC').value = p.dam; var net = p.net == null ? S.DEFAULT_NET : p.net; $('scK').value = net; $('scKVal').textContent = net > 0 ? Math.round(net) + '%' : 'tắt'; $('scLi').checked = !!p.li;
       $('scN').value = p.nhat || 0; $('scNVal').textContent = p.nhat > 0 ? Math.round(p.nhat) + '%' : 'tắt'; $('scNRow').classList.toggle('is-off', !!p.li); // đã xóa hẳn dòng kẻ thì không cần làm nhạt
       $('scSVal').textContent = Math.round(p.bong) + '%'; $('scBVal').textContent = Math.round(p.trang) + '%'; $('scCVal').textContent = Math.round(p.dam) + '%';
       $('scCrop').checked = !!pg.cropOn;
@@ -497,8 +498,8 @@
 
       // ---- camera
       function startStream() {
-        var md = navigator.mediaDevices;
-        return md.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 2048 }, height: { ideal: 1536 }, aspectRatio: { ideal: 4 / 3 } }, audio: false })
+        var md = navigator.mediaDevices, big = !global.ImageCapture; // iPhone không có takePhoto → chính khung video là ảnh chụp, xin luồng nét nhất
+        return md.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: big ? 4032 : 2048 }, height: { ideal: big ? 3024 : 1536 }, aspectRatio: { ideal: 4 / 3 } }, audio: false })
           .catch(function (e) { if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e; return md.getUserMedia({ video: true, audio: false }); })
           .then(function (s) {
             if (!alive) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
@@ -564,7 +565,7 @@
         var o = {};
         if (!torchOn) o.fillLightMode = 'off'; // không tự nháy đèn flash khi chụp giấy tờ (đang bật đèn tay thì giữ nguyên)
         if (cp && cp.imageWidth && cp.imageHeight && cp.imageWidth.max) {
-          var L = Math.max(vw, vh), Sd = Math.min(vw, vh), lg = Math.min(3264, cp.imageWidth.max), sh = Math.round(lg * Sd / L);
+          var L = Math.max(vw, vh), Sd = Math.min(vw, vh), lg = Math.min(4032, cp.imageWidth.max), sh = Math.round(lg * Sd / L);
           var land = cp.imageWidth.max >= (cp.imageHeight.max || 0), w = land ? lg : sh, h = land ? sh : lg;
           var fit = function (v, c) { var st2 = c.step || 1; v = Math.max(c.min || 0, Math.min(c.max, v)); return Math.round(v / st2) * st2; };
           o.imageWidth = fit(w, cp.imageWidth); o.imageHeight = fit(h, cp.imageHeight || cp.imageWidth);
@@ -697,8 +698,8 @@
       var name = exportName() + (st.pages.length > 1 ? '_trang' + (st.cur + 1) : '') + '.jpg';
       setBusy(true, 'Đang tạo ảnh…');
       getSource(pg).then(function (src) {
-        var c = S.process(src, popt(pg, { maxSide: S.MAX_SIDE }));
-        return S.toBlob(c, 'image/jpeg', 0.9);
+        var c = S.process(src, popt(pg, { print: true }));
+        return S.toBlob(c, 'image/jpeg', 0.93);
       }).then(function (blob) { return Promise.resolve(host.save(blob, name)).then(function (noi) { toast(DONE + ' ' + name + (typeof noi === 'string' && noi ? ' — ' + noi : '')); }); })
         .catch(function (e) { toast('Không lưu được ảnh: ' + (e && e.message || e), true); })
         .then(function () { setBusy(false); });
@@ -719,7 +720,7 @@
           var num = String(idx); while (num.length < pad) num = '0' + num;
           var made = kind === 'pdf'
             ? S.buildPdf([{ getSource: function () { return getSource(pg); }, quad: pg.cropOn ? pg.quad : null, rot: pg.rot, mode: pg.mode, p: pg.p }], { format: def.format, title: name + ' - trang ' + idx }, function () { return host.ensure('jspdf'); })
-            : getSource(pg).then(function (src) { return S.toBlob(S.process(src, popt(pg, { maxSide: S.MAX_SIDE })), 'image/jpeg', 0.9); });
+            : getSource(pg).then(function (src) { return S.toBlob(S.process(src, popt(pg, { print: true })), 'image/jpeg', 0.93); });
           return made.then(function (b) { zip.file(name + '_trang' + num + (kind === 'pdf' ? '.pdf' : '.jpg'), b); }).then(function () { return new Promise(function (r) { setTimeout(r, 0); }); }).then(one);
         }
         return one();
@@ -900,7 +901,7 @@
     cmp.addEventListener('pointerdown', cmpOn); ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { cmp.addEventListener(ev, cmpOff); });
 
     function slider(id, key) { $(id).addEventListener('input', function () { setParam(key, +this.value); }); }
-    slider('scS', 'bong'); slider('scB', 'trang'); slider('scC', 'dam'); slider('scN', 'nhat');
+    slider('scS', 'bong'); slider('scB', 'trang'); slider('scC', 'dam'); slider('scK', 'net'); slider('scN', 'nhat');
     $('scLi').addEventListener('change', function () { setParam('li', this.checked); });
     $('scCrop').addEventListener('change', function () {
       var pg = curPage(); if (!pg) return;

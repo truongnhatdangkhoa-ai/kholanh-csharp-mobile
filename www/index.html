@@ -17,7 +17,7 @@
   <meta name="apple-mobile-web-app-title" content="Kho Lạnh">
   <title>Kho Lạnh An An</title>
 <link rel="stylesheet" href="fonts.css?v=1.18-20261030"><!-- font trong máy (offline) -->
-  <link rel="stylesheet" href="app.css?v=3.0-20261203">
+  <link rel="stylesheet" href="app.css?v=3.5-20261222">
   <link rel="stylesheet" href="kl-progress.css?v=1.18-20261030"><!-- ĐT 1.17: popup tiến trình chờ (dùng chung với PC) -->
   <link rel="stylesheet" href="c3d-phone.css?v=1.18-20261030">
   <link rel="stylesheet" href="scan.css?v=1.19-20261130"><!-- ĐT 0.5: Scan tài liệu (dùng chung với PC) -->
@@ -240,6 +240,18 @@
     <section class="view" id="view-qr" data-view="qr" hidden>
       <iframe id="qrFrame" class="qr-frame" title="Tạo mã QR"></iframe>
     </section>
+    <!-- NGÀY JULIAN (ĐT 3.5): bảng số thứ tự ngày trong năm — julian.js -->
+    <section class="view" id="view-julian" data-view="julian" hidden>
+      <h2 class="ks-title tl-title">Ngày Julian</h2>
+      <div class="jl-top">
+        <button type="button" id="jlTruoc" aria-label="Năm trước">‹</button><b id="jlNam"></b><button type="button" id="jlSau" aria-label="Năm sau">›</button>
+        <button type="button" id="jlNay">Hôm nay</button>
+      </div>
+      <input type="text" class="search" id="jlTra" inputmode="decimal" enterkeyhint="search" autocomplete="off" placeholder="Julian 138 hoặc ngày 18.5" aria-label="Đổi số Julian hoặc ngày">
+      <div class="jl-kq" id="jlKq" aria-live="polite"></div>
+      <div class="jl-thang" id="jlThang"></div>
+      <div id="jlBang"></div>
+    </section>
 
   </main>
 
@@ -305,8 +317,9 @@
   <script src="app-config.js?v=1.42-20261117"></script><!-- đường dẫn Web App cố định (ẩn ô nhập link trên điện thoại) -->
   <script src="c3d-phone.js?v=1.18-20261030"></script>
   <script src="qr-phone.js?v=1.18-20261030"></script><!-- Tạo mã QR (ĐT 0.17) -->
+  <script src="julian.js?v=3.5-20261222"></script><!-- Ngày Julian (ĐT 3.5) -->
   <script src="scan-phone.js?v=1.19-20261130"></script><!-- Scan tài liệu: phần nối nhỏ; lõi + giao diện nạp khi mở tab --><!-- Xếp cont 3D: chỉ là phần giao diện nhỏ; three.js nạp khi mở tab -->
   <script src="kl-quet-core.js?v=1.30"></script><script src="kl-quet.js?v=1.30"></script><!-- ĐT 1.30: quét mã QR / mã vạch thông minh (ô tìm kiếm Tổng quan + công cụ Mã QR) -->
-  <script src="app.js?v=3.0-20261203"></script>
+  <script src="app.js?v=3.5-20261222"></script>
 </body>
 </html>

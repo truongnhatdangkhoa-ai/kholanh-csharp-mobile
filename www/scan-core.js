@@ -10,14 +10,14 @@
 //   dày đè lên / dính vào dòng vẫn đen đậm. Mặc định bật (80) ở Trắng đen + Màu mực; Chữ tay đã xóa hẳn ô li nên để 0. nhat = 0 → y hệt bản cũ.
 // PC 4.94 / ĐT 1.33: SỬA dòng kẻ đè số — (1) nét số thẳng đứng/ngắn ("1", "4", "7") không còn bị nhầm là dòng kẻ (ngưỡng dòng dài 5% → 12% cạnh ảnh);
 //   (2) nét bút ĐẬM HƠN HẲN mức xám của dòng kẻ (số nằm dọc theo / dính sát dòng) không bị nâng lên xám; mặc định làm nhạt 65 → 80.
-// ĐT 3.5 (cùng PC 1.463, src/KhoLanh.Core/Scan): CHỮ NÉT HƠN — ảnh giữ 3200 px, bản xuất 3000 px (≈ 257 dpi A4, ảnh nhỏ phóng ≤ 2 lần bằng Catmull-Rom); thông số net
+// ĐT 3.6 (cùng PC 1.464, src/KhoLanh.Core/Scan): CHỮ NÉT HƠN — ảnh giữ 3200 px, bản xuất 3000 px (≈ 257 dpi A4, ảnh nhỏ phóng ≤ 2 lần bằng Catmull-Rom); thông số net
 //   (độ nét chữ, sharpen); hàng chữ nhỏ không còn bị nhầm là dòng kẻ (lineMask / thinLines); PDF trang Trắng đen = lớp chữ 1 bit gấp đôi độ phân giải (in đen đặc, mép sắc).
 // 4 chế độ: Màu · Trắng đen (ưu tiên, để photo) · Chữ tay · Tùy chỉnh (Gốc / Màu / Xám / Đen trắng + các thanh trượt).
 (function (global) {
   'use strict';
   if (global.KLScan) return;
 
-  var MAX_SIDE = 3200;      // ảnh nguồn giữ tối đa (cạnh dài, px) — ĐT 3.5: 2600 → 3200
+  var MAX_SIDE = 3200;      // ảnh nguồn giữ tối đa (cạnh dài, px) — ĐT 3.6: 2600 → 3200
   var PRINT_SIDE = 3000;    // cạnh dài trang khi xuất / in (PC dùng 3508; điện thoại giảm bớt cho nhẹ RAM)
   var DEFAULT_NET = 75;
   var PDF_MAX_PAGES = 60;   // PDF dài hơn: chỉ lấy 60 trang đầu (máy yếu / điện thoại)
@@ -433,7 +433,7 @@
     var n = W * H, ink = new Uint8Array(n), lm = new Uint8Array(n), i, x, y, lh = sep ? new Uint8Array(n) : null, lv = sep ? new Uint8Array(n) : null;
     for (i = 0; i < n; i++) ink[i] = nv[i] < thr ? 1 : 0;
     var T = Math.max(3, Math.round(Math.max(W, H) * 0.004)), Lh = Math.max(60, Math.round(W * 0.12)), Lv = Math.max(60, Math.round(H * 0.12)); // ≥ 12% cạnh ảnh: nét số thẳng ("1", "4", "7"), gạch chân ngắn không bị nhầm là dòng kẻ
-    // ĐT 3.5: hàng chữ nhỏ bị nhòe dính thành vệt dài cũng trông như dòng kẻ → chữ bị xóa / làm nhạt. Đoạn NGANG chưa tới 60% trang mà quá nửa số điểm
+    // ĐT 3.6: hàng chữ nhỏ bị nhòe dính thành vệt dài cũng trông như dòng kẻ → chữ bị xóa / làm nhạt. Đoạn NGANG chưa tới 60% trang mà quá nửa số điểm
     // có nét khác kề bên (≤ ~1,5 mm) hoặc dày > ~0,75 mm thì là chữ, bỏ qua. Dòng kẻ suốt trang và đường kẻ dọc giữ cách nhận cũ.
     var M = Math.max(W, H), D = Math.max(6, Math.round(M * 0.005)), TK = Math.max(5, Math.round(M * 0.0025));
     var textLike = function (p) {
@@ -510,7 +510,7 @@
   // Dòng kẻ MẢNH, đứt đoạn, có thể hơi nghiêng: gộp các mẩu mảnh (thin) thành vùng liền (bắc cầu khe ≤ ~2·rx theo chiều dòng, ±1 điểm theo
   // chiều vuông góc), giữ vùng nào DÀI (≥ minLen) mà HẸP so với chiều dài (bề ngang ≤ 12% chiều dài, tối thiểu 6 điểm) → đó là dòng kẻ.
   // horiz: true = dòng ngang (quét theo x), false = dòng dọc. Trả mặt nạ gồm chính các điểm mảnh thuộc vùng được giữ.
-  // ĐT 3.5: ink (chỉ truyền cho dòng ngang) — hàng chữ nhỏ có nét khác kề ngay trên / dưới, dòng kẻ thật thì sát bên là giấy trống → quá nửa điểm có nét kề thì là chữ.
+  // ĐT 3.6: ink (chỉ truyền cho dòng ngang) — hàng chữ nhỏ có nét khác kề ngay trên / dưới, dòng kẻ thật thì sát bên là giấy trống → quá nửa điểm có nét kề thì là chữ.
   function thinLines(thin, ink, W, H, horiz, minLen, rr) {
     var n = W * H, br = horiz ? dilateBin(thin, W, H, rr, 1) : dilateBin(thin, W, H, 1, rr), lab = new Int32Array(n), stack = new Int32Array(n), i, q, sp, cur = 0, cx, cy, d, nx, ny;
     var good = [0], out = new Uint8Array(n), x0, x1, y0, y1, len, wid;

@@ -40,8 +40,9 @@ assert.deepStrictEqual(r.users.map((u) => u.ten).sort(), ['admin', 'qt1', 'xem1'
 assert.ok(r.users.find((u) => u.ten === 'admin').khongSua, 'admin chỉ sửa trên PC');
 assert.strictEqual(r.users.find((u) => u.ten === 'xem1').khongSua, '');
 assert.deepStrictEqual(r.chiDt.map((u) => u.ten), ['riengdt']);
-assert.strictEqual(r.items.length, 32);
-assert.strictEqual(r.macDinh.staff.m1, 'xuat'); assert.strictEqual(r.macDinh.manager.m1, 'sua'); assert.strictEqual(r.macDinh.manager.taikhoan, '');
+assert.strictEqual(r.items.length, 31, 'không phải Quản trị PC: ẩn 7 quyền nhạy cảm');
+assert.ok(!r.items.some((i) => i[4]) && !('khoiphuc' in r.macDinh.manager));
+assert.strictEqual(r.macDinh.staff.m1, 'xuat'); assert.strictEqual(r.macDinh.manager.m1, 'sua');
 
 // 2) tạo tài khoản mới → đăng nhập được cả PC (pcDangNhap, PBKDF2) lẫn điện thoại
 const moi = { ten: 'nv01', hoTen: 'Nhân viên Một', vaiTro: 'staff', dangDung: true, quyen: null, matKhau: 'abc123', dt: { bat: true, quyen: 'xuat', kho: ['M01', 'M02', 'XXX'] } };
@@ -75,7 +76,7 @@ assert.ok(!tkRows().some((u) => u.username === 'nv02'), 'lỗi thì không ghi g
 r = dt('qt1', 'qtpass1', 'tk.luu', { u: { ten: 'NV01', hoTen: 'Nhân viên 1', vaiTro: 'manager', dangDung: false, quyen: { m1: 'sua', m21: 'xem', la: 'sua', lx: 'xem' }, dt: { bat: true, quyen: 'quanly', kho: ['M01'] } } });
 assert.ok(r.ok, r.error);
 row = tkRows().find((u) => u.username === 'nv01');
-assert.deepStrictEqual(JSON.parse(row.quyen), { lx: 'xem', m1: 'sua' });
+assert.deepStrictEqual(G.tkBoNhay_(JSON.parse(row.quyen)), { lx: 'xem', m1: 'sua' });
 assert.strictEqual(row.dang_dung, '0'); assert.strictEqual(row.vai_tro, 'manager'); assert.ok(pcVerify('abc123', row), 'sửa không đổi mật khẩu');
 p = pq().find((x) => x.ten === 'nv01'); assert.strictEqual(p.trangThai, 'Tắt'); assert.strictEqual(p.tokenHash, sha('abc123'));
 assert.strictEqual(dt('nv01', 'abc123', 'toi').ok, false, 'tài khoản khóa không vào được điện thoại');
@@ -112,5 +113,31 @@ assert.ok(nk.every((x) => !/abc123|moi456|tuDoi7/.test(x.join(' '))), 'nhật k�
 // 9) mã chung APP_TOKEN (cấp 5) cấp được Quản trị điện thoại
 r = G.__post({ action: 'tk.luu', token: 'app-token-chung-0123', u: Object.assign({}, moi, { ten: 'qt2', matKhau: 'qt2pass', dt: { bat: true, quyen: 'quantri', kho: [] } }), moi: true });
 assert.ok(r.ok, r.error); assert.strictEqual(pq().find((x) => x.ten === 'qt2').kho.split(',').length, G.ALL_KHO.length);
+
+// 10) ĐT 3.7: quyền nhạy cảm + không tự nâng quyền. qt1 = Quản trị điện thoại nhưng ở PC là Quản lý
+const APP = 'app-token-chung-0123', quyenOf = (t) => { const q = tkRows().find((u) => u.username === t).quyen; return q ? JSON.parse(q) : null; };
+r = G.__post({ action: 'tk.list', token: APP }); assert.strictEqual(r.items.length, 38, 'Quản trị thấy đủ');
+const qt = (u, moi) => dt('qt1', 'qtpass1', 'tk.luu', { u: Object.assign({ hoTen: 'X', vaiTro: 'manager', dangDung: true, quyen: null, dt: { bat: true, quyen: 'quanly', kho: ['M01'] } }, u), moi });
+const def = G.tkMacDinh_('manager');
+err(qt({ ten: 'qt1', quyen: Object.assign({}, def, { m1: 'xem' }), dt: { bat: true, quyen: 'quantri', kho: ['M01'] } }), /tự đổi quyền/);
+r = qt({ ten: 'qt1', hoTen: 'Đổi tên', quyen: Object.assign({}, def, { khoiphuc: 'sua', taikhoan: 'sua' }), dt: { bat: true, quyen: 'quantri', kho: ['M01'] } });
+assert.ok(r.ok, r.error); assert.ok(!(quyenOf('qt1') || {}).khoiphuc, 'không tự lấy được quyền khôi phục');
+r = qt({ ten: 'nv10', matKhau: 'nv10pass', quyen: { m1: 'sua', xoahet: 'sua' } }, true); assert.ok(r.ok, r.error);
+assert.strictEqual(quyenOf('nv10').xoahet, '', 'quyền nhạy cảm gửi lên bị bỏ'); assert.strictEqual(quyenOf('nv10').m1, 'sua');
+// Quản trị cấp quyền xóa → qt1 sửa mục khác không làm mất, kể cả khi chuyển về «theo vai trò»; không đặt lại được mật khẩu
+r = G.__post({ action: 'tk.luu', token: APP, u: { ten: 'nv10', hoTen: 'X', vaiTro: 'manager', dangDung: true, quyen: Object.assign({}, def, { xoahet: 'sua' }), dt: { bat: true, quyen: 'quanly', kho: ['M01'] } } });
+assert.ok(r.ok, r.error);
+r = qt({ ten: 'nv10', quyen: { m1: 'xem' } }); assert.ok(r.ok, r.error); assert.strictEqual(quyenOf('nv10').xoahet, 'sua'); assert.strictEqual(quyenOf('nv10').m1, 'xem');
+assert.ok(!('xoahet' in r.users.find((u) => u.ten === 'nv10').quyen), 'không lộ quyền nhạy cảm');
+r = qt({ ten: 'nv10' }); assert.ok(r.ok, r.error); assert.strictEqual(quyenOf('nv10').xoahet, 'sua');
+err(dt('qt1', 'qtpass1', 'tk.matKhau', { ten: 'nv10', matKhau: 'chiem99' }), /cao hơn/);
+err(qt({ ten: 'nv10', matKhau: 'chiem99' }), /cao hơn/);
+err(qt({ ten: 'nv10', email: 'ke@gian.com' }), /cao hơn/);
+// hạ quyền PC của qt1 → không cấp được mức cao hơn mình
+r = G.__post({ action: 'tk.luu', token: APP, u: { ten: 'qt1', hoTen: 'Q', vaiTro: 'manager', dangDung: true, quyen: Object.assign({}, def, { m24cc: 'xem' }), dt: { bat: true, quyen: 'quantri', kho: ['M01'] } } });
+assert.ok(r.ok, r.error);
+err(qt({ ten: 'nv11', matKhau: 'nv11pass' }, true), /Chấm công/);
+assert.ok(!tkRows().some((u) => u.username === 'nv11'));
+r = qt({ ten: 'nv11', matKhau: 'nv11pass', quyen: Object.assign({}, def, { m24cc: 'xem' }) }, true); assert.ok(r.ok, r.error);
 
 console.log('taikhoan.test.js: đạt');

@@ -830,6 +830,20 @@ body.has-totalbar .multibar { bottom: calc(var(--tabbar-h) + var(--safe-bottom) 
 .lxt-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 8px 14px 8px 11px; border: 0; border-bottom: 1px solid var(--line);
   border-left: 4px solid var(--cobalt); background: transparent; color: var(--ink); text-align: left; }
 .lxt-row:last-child { border-bottom: 0; }
+/* ĐT 3.7: số cont / seal — dòng riêng dưới mỗi chuyến, 2 mục chia đôi bề ngang (chữ to quá thì tự xuống dòng) */
+.lxt-row { flex-wrap: wrap; }
+.lxt-row .lxt-main { flex-basis: 0; }
+.lxt-cs { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 7px 10px; border-radius: 8px; background: var(--chip-bg); text-align: left; }
+.lxt-cs-i { flex: 1 1 120px; display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.lxt-cs-i i { flex: 0 0 auto; font-style: normal; font-size: calc(12px * var(--fs, 1)); color: var(--muted); }
+.lxt-cs-i b { min-width: 0; font-size: calc(14px * var(--fs, 1)); font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lxt-cs-i b.is-none, .lx-cs-o b.is-none { font-weight: 500; color: var(--muted); }
+.lxt-grp > .lxt-cs { margin: 2px 14px 6px 11px; background: var(--paper); }
+.lx-cs { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 4px 0 6px; }
+.lx-cs-o { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--chip-bg); color: var(--ink); text-align: left; }
+.lx-cs-o small, .lx-cs-o em { font-style: normal; font-size: calc(12px * var(--fs, 1)); color: var(--muted); }
+.lx-cs-o b { font-size: calc(17px * var(--fs, 1)); font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lx-cs-o em { color: var(--cobalt); }
 .lxt-row:active { background: var(--cobalt-soft); }
 .lxt-row.st-ok { border-left-color: var(--green); }
 .lxt-row.st-run { border-left-color: var(--amber); }

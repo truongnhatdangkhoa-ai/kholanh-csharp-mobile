@@ -4757,7 +4757,9 @@
   function lxObjs(t) { const h = (t && t.headers) || []; return ((t && t.rows) || []).map((r) => { const o = {}; h.forEach((k, i) => { o[k] = r[i]; }); return o; }); }
   function lxCont(o) {
     return { id: String(o.id || ''), loai: o.loai === 'nhap' ? 'nhap' : 'xuat', ngay: String(o.ngay || '').slice(0, 10), st: LX_ST[o.trangThai] ? o.trangThai : 'wait', lsx: String(o.lsx || '').trim(), khach: String(o.khach || ''),
-      thiTruong: String(o.thiTruong || ''), matHang: String(o.matHang || ''), ton: Number(o.tonKien) || 0, kg: Number(o.kg) || 0, chiTiet: String(o.chiTiet || ''), canXuat: String(o.canXuat || ''), cont: String(o.cont || '') };
+      thiTruong: String(o.thiTruong || ''), matHang: String(o.matHang || ''), ton: Number(o.tonKien) || 0, kg: Number(o.kg) || 0, chiTiet: String(o.chiTiet || ''), canXuat: String(o.canXuat || ''), cont: String(o.cont || ''),
+      // ĐT 3.7 (PC 1.505): số cont / số xe / seal thật của chuyến (cột «cont» ở trên chỉ là mã nhóm LSX chung cont). PC cũ chưa gửi → coCs = false, không hiện gì
+      coCs: o.soCont !== undefined, soCont: String(o.soCont || '').trim(), soXe: String(o.soXe || '').trim(), laXe: String(o.laXe || '') === '1', seal: String(o.seal || '').trim() };
   }
   function lxYcRec(o) { // 1 dòng hộp thư yêu cầu (tab LichXuat_YeuCau): chưa có kết quả (kq trống) = đang chờ PC
     return { id: String(o.id || ''), op: o.hanhDong === 'move' ? 'move' : 'add', loai: o.loai === 'nhap' ? 'nhap' : 'xuat', targetId: String(o.targetId || ''), ngay: String(o.ngay || '').slice(0, 10),
@@ -4799,6 +4801,21 @@
     return Array.from(m.values()).sort((u, v) => u.p.localeCompare(v.p, 'vi') || u.sz.localeCompare(v.sz, 'vi', { numeric: true }));
   }
   function lxDmy(k) { return String(k).slice(8) + '/' + String(k).slice(5, 7) + '/' + String(k).slice(0, 4); }
+  // ĐT 3.7: dòng «Cont … · Seal …» dưới mỗi chuyến xuất; chuyến xe (không cont) hiện số xe
+  function lxCsHtml(x) {
+    if (lxIn(x) || !x.coCs) return '';
+    const o = (k, v) => `<span class="lxt-cs-i"><i>${k}</i><b${v ? '' : ' class="is-none"'}>${v ? esc(v) : 'chưa có'}</b></span>`;
+    return `<span class="lxt-cs">${x.laXe ? o('Xe', x.soXe) : o('Cont', x.soCont)}${o('Seal', x.seal)}</span>`;
+  }
+  // Bảng chi tiết: 2 ô chữ to, chạm để sao chép
+  function lxCsBox(x) {
+    if (lxIn(x) || !x.coCs) return '';
+    const o = (k, v) => v ? `<button type="button" class="lx-cs-o" data-lxcopy="${esc(v)}" data-ten="${k}"><small>${k}</small><b>${esc(v)}</b><em>Chạm để sao chép</em></button>` : `<div class="lx-cs-o"><small>${k}</small><b class="is-none">Chưa có</b></div>`;
+    return `<div class="lx-cs">${x.laXe ? o('Số xe', x.soXe) : o('Số cont', x.soCont)}${o('Số seal', x.seal)}</div>`;
+  }
+  async function lxCopy(b) {
+    try { await navigator.clipboard.writeText(b.dataset.lxcopy); toast('Đã sao chép ' + b.dataset.ten.toLowerCase() + '.'); } catch (e) { toast('Không sao chép được — hãy chép tay.', true); }
+  }
   function lxNote(x) {
     if (x.cho === 'add') return '<p class="lx-note">Yêu cầu thêm lịch đã gửi — đang chờ PC xử lý (PC đang bật và đồng bộ sẽ cập nhật trong ít phút).</p>';
     if (x.cho === 'move') return `<p class="lx-note">Đã gửi yêu cầu chuyển lịch từ ngày ${lxDmy(x.tuNgay)} — đang chờ PC xử lý.</p>`;
@@ -4808,7 +4825,7 @@
     return `${canLxEdit() && !x.cho ? '<button type="button" class="btn btn-primary" id="lxMove" style="margin-bottom:8px">📅 Chuyển sang ngày khác</button>' : ''}<button type="button" class="btn btn-ghost" id="lxClose">Đóng</button>`;
   }
   function lxSheetClick(x) {
-    $('sheetBody').onclick = (e) => { if (e.target.closest('#lxClose')) closeSheet(); else if (e.target.closest('#lxMove')) openLxMove(x); };
+    $('sheetBody').onclick = (e) => { const cp = e.target.closest('[data-lxcopy]'); if (cp) lxCopy(cp); else if (e.target.closest('#lxClose')) closeSheet(); else if (e.target.closest('#lxMove')) openLxMove(x); };
   }
   function openLxDetail(id) {
     const x = lxEff().find((r) => r.id === id); if (!x) return;
@@ -4826,6 +4843,8 @@
     const mates = x.cont ? lxEff().filter((z) => z.id !== x.id && !lxIn(z) && z.ngay === x.ngay && z.cont === x.cont) : [];
     openSheet(`<div class="sheet-grip"></div>
       <div class="lx-dh"><div><small>Lịch xuất · ${lxDmy(x.ngay)}</small><h3>${esc(lxLabel(x.lsx))}</h3></div><span class="lx-pill st-${x.st}">${LX_ST[x.st]}</span></div>
+      ${lxCsBox(x)}
+      ${x.coCs && !x.laXe && x.soXe ? kv('Số xe', x.soXe) : ''}
       ${mates.length ? kv('Chung container với', mates.map((z) => lxLabel(z.lsx)).join(' · ')) : ''}
       ${x.khach || x.matHang ? kv('Khách hàng', x.khach) + kv('Thị trường', x.thiTruong) + kv('Tồn · Khối lượng', fmt(x.ton) + ' kiện · ' + lxTan(x.kg) + ' tấn') + tbl : `<p class="lx-none">${x.cho === 'add' ? 'PC sẽ tự dò khách hàng, mặt hàng, tồn khi nhận lịch này.' : 'PC chưa dò được dữ liệu hàng cho LSX này.'}</p>`}
       ${lxNote(x)}${lxBtns(x)}`);
@@ -5053,7 +5072,7 @@
         <span class="lxt-stt" aria-label="Số thứ tự ${stt.get(x.id)}">${stt.get(x.id)}</span>
         ${inGrp ? '' : `<span class="lxt-dir">${lxIn(x) ? 'Nhập' : 'Xuất'}</span>`}
         <span class="lxt-main"><b>${esc(lxRef(x) || '—')}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>
-        <span class="lx-pill st-${x.st}">${esc(lxStl(x))}</span></button>`;
+        <span class="lx-pill st-${x.st}">${esc(lxStl(x))}</span>${inGrp ? '' : lxCsHtml(x)}</button>`;
     };
     // ĐT 4.x: các LSX XUẤT chung 1 container gộp thành 1 thẻ (mỗi LSX vẫn bấm riêng để xem chi tiết)
     const lxGroups = [], lxSeen = new Map();
@@ -5062,7 +5081,7 @@
     const grpCard = (g) => {
       if (g.length < 2) return row(g[0]);
       const st = g.every((z) => z.st === 'ok') ? 'ok' : g.some((z) => z.st === 'run') ? 'run' : g[0].st;
-      return `<div class="lxt-grp st-${st}"><div class="lxt-gh"><span class="lxt-dir">Xuất</span><b>Chung cont · ${g.length} LSX</b><span class="lxt-gt">${lxTan(g.reduce((a, z) => a + (Number(z.kg) || 0), 0))} tấn</span></div>${g.map((z) => row(z, true)).join('')}</div>`;
+      return `<div class="lxt-grp st-${st}"><div class="lxt-gh"><span class="lxt-dir">Xuất</span><b>Chung cont · ${g.length} LSX</b><span class="lxt-gt">${lxTan(g.reduce((a, z) => a + (Number(z.kg) || 0), 0))} tấn</span></div>${lxCsHtml(g[0])}${g.map((z) => row(z, true)).join('')}</div>`;
     };
     let body;
     if (its.length) body = `<div class="lxt-list">${lxGroups.map(grpCard).join('')}</div>`;

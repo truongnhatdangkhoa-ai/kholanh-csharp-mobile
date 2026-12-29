@@ -40,7 +40,7 @@ assert.deepStrictEqual(r.users.map((u) => u.ten).sort(), ['admin', 'qt1', 'xem1'
 assert.ok(r.users.find((u) => u.ten === 'admin').khongSua, 'admin chỉ sửa trên PC');
 assert.strictEqual(r.users.find((u) => u.ten === 'xem1').khongSua, '');
 assert.deepStrictEqual(r.chiDt.map((u) => u.ten), ['riengdt']);
-assert.strictEqual(r.items.length, 31, 'không phải Quản trị PC: ẩn 7 quyền nhạy cảm');
+assert.strictEqual(r.items.length, 78, 'không phải Quản trị PC: ẩn 8 quyền nhạy cảm');
 assert.ok(!r.items.some((i) => i[4]) && !('khoiphuc' in r.macDinh.manager));
 assert.strictEqual(r.macDinh.staff.m1, 'xuat'); assert.strictEqual(r.macDinh.manager.m1, 'sua');
 
@@ -116,7 +116,7 @@ assert.ok(r.ok, r.error); assert.strictEqual(pq().find((x) => x.ten === 'qt2').k
 
 // 10) ĐT 3.7: quyền nhạy cảm + không tự nâng quyền. qt1 = Quản trị điện thoại nhưng ở PC là Quản lý
 const APP = 'app-token-chung-0123', quyenOf = (t) => { const q = tkRows().find((u) => u.username === t).quyen; return q ? JSON.parse(q) : null; };
-r = G.__post({ action: 'tk.list', token: APP }); assert.strictEqual(r.items.length, 38, 'Quản trị thấy đủ');
+r = G.__post({ action: 'tk.list', token: APP }); assert.strictEqual(r.items.length, 86, 'Quản trị thấy đủ');
 const qt = (u, moi) => dt('qt1', 'qtpass1', 'tk.luu', { u: Object.assign({ hoTen: 'X', vaiTro: 'manager', dangDung: true, quyen: null, dt: { bat: true, quyen: 'quanly', kho: ['M01'] } }, u), moi });
 const def = G.tkMacDinh_('manager');
 err(qt({ ten: 'qt1', quyen: Object.assign({}, def, { m1: 'xem' }), dt: { bat: true, quyen: 'quantri', kho: ['M01'] } }), /tự đổi quyền/);
@@ -139,5 +139,22 @@ assert.ok(r.ok, r.error);
 err(qt({ ten: 'nv11', matKhau: 'nv11pass' }, true), /Chấm công/);
 assert.ok(!tkRows().some((u) => u.username === 'nv11'));
 r = qt({ ten: 'nv11', matKhau: 'nv11pass', quyen: Object.assign({}, def, { m24cc: 'xem' }) }, true); assert.ok(r.ok, r.error);
+
+// 11) DT-3.8: việc bên trong màn hình — thiếu khóa thì theo vai trò (không ai mất quyền), chỉ có hiệu lực khi màn hình ở mức cao nhất
+const hl = G.tkHieuLuc_;
+assert.strictEqual(hl('manager', { m7: 'sua' })['m7.nap'], 'sua'); assert.strictEqual(hl('manager', { m7: 'sua', 'm7.nap': '' })['m7.nap'], '');
+assert.strictEqual(hl('manager', { m7: 'xem', 'm7.nap': 'sua' })['m7.nap'], '');
+assert.strictEqual(hl('staff', { lx: 'sua' })['lx.xe'], ''); assert.strictEqual(hl('manager', { lx: 'sua' })['lx.xe'], 'sua');
+assert.strictEqual(hl('manager', { napgoc: 'xem' })['napgoc.xoa'], ''); assert.strictEqual(hl('manager', { napgoc: 'xem', 'napgoc.xoa': 'sua' })['napgoc.xoa'], 'sua');
+assert.strictEqual(hl('admin', null)['napgoc.xoa'], 'sua');
+// người cấp bị bỏ tích «Xóa phiếu» thì không cấp việc đó cho người khác
+r = G.__post({ action: 'tk.luu', token: APP, u: { ten: 'qt1', hoTen: 'Q', vaiTro: 'manager', dangDung: true, quyen: Object.assign({}, def, { 'm7.xoa': '' }), dt: { bat: true, quyen: 'quantri', kho: ['M01'] } } });
+assert.ok(r.ok, r.error);
+err(qt({ ten: 'nv12', matKhau: 'nv12pass' }, true), /Xóa, hủy trừ/);
+r = qt({ ten: 'nv12', matKhau: 'nv12pass', quyen: Object.assign({}, def, { 'm7.xoa': '' }) }, true); assert.ok(r.ok, r.error);
+assert.strictEqual(quyenOf('nv12')['m7.xoa'], '');
+
+// màn hình chưa có trong bảng quyền riêng → danh sách trả mức đang có hiệu lực, không phải mặc định vai trò
+assert.deepStrictEqual([G.tkDuKhoa_({ m1: 'sua' }).m2, G.tkDuKhoa_({ m1: 'sua' }).m9vt, G.tkDuKhoa_(null)], ['', 'xem', null]);
 
 console.log('taikhoan.test.js: đạt');

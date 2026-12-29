@@ -1181,6 +1181,11 @@ body.has-totalbar .multibar { bottom: calc(var(--tabbar-h) + var(--safe-bottom) 
 .tk-it select { flex: 0 0 auto; width: 9.5em; min-height: 38px; padding: 6px 8px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--field-bg); color: var(--ink); font-size: calc(14px * var(--fs, 1)); }
 .tk-it select:disabled { background: var(--muted-bg); color: var(--muted); opacity: 1; }
 .tk-it.is-off > span { color: var(--muted); }
+.tk-viec { display: flex; flex-wrap: wrap; gap: 0 18px; padding: 0 12px 8px 20px; }
+.tk-viec[hidden] { display: none; }
+.tk-viec label { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; font-size: calc(14px * var(--fs, 1)); color: var(--ink); }
+.tk-viec input { width: 20px; height: 20px; accent-color: var(--cobalt); }
+.tk-viec input:disabled { opacity: .6; }
 
 /* ĐT 3.3 — trung tâm thông báo (chuông + danh sách) */
 .bell-btn { position: relative; }

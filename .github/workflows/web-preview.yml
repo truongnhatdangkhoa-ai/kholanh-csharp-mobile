@@ -17,11 +17,20 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}   # theo nhánh: đẩy nhánh làm việc không hủy lượt đăng của main
   cancel-in-progress: true
 
 jobs:
+  # Nhánh làm việc: chỉ chạy kiểm tra (GitHub Pages chỉ nhận đăng từ main, trước đây lượt này luôn báo đỏ)
+  kiem:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: for t in apps-script/test/*.test.js; do node "$t" || exit 1; done
+
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

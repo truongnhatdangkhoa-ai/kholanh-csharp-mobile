@@ -52,7 +52,7 @@
 .klq *{box-sizing:border-box}
 .klq [hidden]{display:none!important}
 .klq-top{display:flex;align-items:center;gap:10px;padding:10px 12px}.klq-top b{flex:1;font-size:16px}
-.klq-x{border:0;background:#2a2f36;color:#fff;width:38px;height:38px;border-radius:50%;font-size:20px;cursor:pointer}
+.klq-x{border:0;background:#fff;color:#B42318;font-weight:700;width:38px;height:38px;border-radius:50%;font-size:20px;cursor:pointer}
 .klq-vw{position:relative;flex:1 1 40%;min-height:180px;background:#000;overflow:hidden;display:flex;align-items:center;justify-content:center}
 .klq-vw video{width:100%;height:100%;object-fit:cover}
 .klq-fr{position:absolute;left:50%;top:50%;width:min(62%,300px);aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none}

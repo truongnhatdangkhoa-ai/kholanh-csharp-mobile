@@ -25,7 +25,7 @@
   // Tăng mỗi lần sửa app.js — hiện ở cuối Cài đặt để kiểm tra điện thoại đang chạy đúng bản chưa.
   // ĐÁNH SỐ LẠI TỪ 1.1 (30/09/2026, trước đó 3.x) — tăng mỗi lần phát hành; nhớ đổi cả ?v= trong index.html
   // và "version" trong package.json (GitHub Actions lấy số đó làm versionName của APK).
-  const APP_VERSION = '3.8 (29/12/2026)';
+  const APP_VERSION = '3.9 (31/12/2026)';
   const PAGE = 50;
 
   // Tên cột — PHẢI khớp tab TonKho_M02 (M2_PUSH_COLUMNS trong main.js của app PC).
@@ -4467,7 +4467,15 @@
   // ------------------------------------------------------------------ ĐT 3.2: TÀI KHOẢN DÙNG CHUNG PC + ĐIỆN THOẠI (lệnh tk.* của Web App)
   // Người dùng chốt 15/12/2026: chỉ Quản trị trở lên; tài khoản tạo ở đây đăng nhập được cả máy tính lẫn điện thoại (như tạo trên PC).
   // Web App (Code.gs › tkDtSave_) tính mã băm PBKDF2 giống PC, ghi tab TaiKhoan + PhanQuyen; luật thật nằm ở đó — nơi này chỉ khóa ô cho dễ dùng.
-  const TK_LV = { '': 'Không', xem: 'Xem', xuat: 'Xem + xuất file', sua: 'Sửa' };
+  // ĐT 3.9 (mẫu người dùng duyệt 31/12/2026, cùng PC 1.523 MucQuyen): mỗi màn hình 3 mức Tắt / View / Full + «Chi tiết» tắt riêng từng việc.
+  // Chỉ là cách hiện: vẫn lưu mức cũ ('xem' = View không xuất file, 'xuat' = View, 'sua' = Full) nên không ai đổi quyền.
+  const TK_LV = ['Tắt', 'View', 'Full'];
+  const tkMucDoc = (it, viecs, q) => { // → { m: 0|1|2, file: được xuất file }
+    const v = q[it[0]] || '', full = it[3].includes('sua');
+    const m = !v ? 0 : v === 'sua' || (!full && viecs.some((x) => q[x[0]] === 'sua')) ? 2 : 1;
+    return { m, file: v === 'xuat' || (v === 'sua' && q[it[0] + '.file'] !== '') };
+  };
+  const tkMucGhi = (it, m, file) => (!m ? '' : m === 2 && it[3].includes('sua') ? 'sua' : it[3].includes('xuat') && file ? 'xuat' : 'xem');
   const tkNewPass = () => { // 10 ký tự dễ đọc (bỏ chữ dễ nhầm)
     const A = 'abcdefghjkmnpqrstuvwxyz23456789', buf = new Uint32Array(10);
     crypto.getRandomValues(buf);
@@ -4515,8 +4523,14 @@
       const groups = [];
       data.items.forEach((it) => { let g = groups.find((x) => x.name === it[2]); if (!g) groups.push(g = { name: it[2], items: [] }); g.items.push(it); });
       // ĐT 3.8: mục có màn hình cha (it[5]) = việc bên trong màn hình đó → ô tích ngay dưới, chỉ hiện khi màn hình ở mức cao nhất
-      const viecHtml = (k) => { const vs = data.items.filter((x) => x[5] === k); return vs.length ? `<div class="tk-viec" data-cha="${esc(k)}">${vs.map((v) => `<label><input type="checkbox" data-viec="${esc(v[0])}"> ${esc(v[1])}</label>`).join('')}</div>` : ''; };
-      const levelsOf = (it) => [''].concat(it[3]);
+      const viecCua = (k) => data.items.filter((x) => x[5] === k);
+      const fullTuViec = (it) => !it[3].includes('sua') && viecCua(it[0]).length > 0; // «File đã nạp»: Full = xem + xóa file
+      // việc tắt riêng được: xuất file (từ View) rồi các việc của Full. Code.gs cũ chưa có khóa «.file» → ở Full không tắt được xuất file
+      const viecHtml = (it) => {
+        const vs = (it[3].includes('xuat') ? [[it[0] + '.file', 'Xuất file, in']] : []).concat(fullTuViec(it) ? [] : viecCua(it[0]).filter((v) => v[0] !== it[0] + '.file'));
+        return vs.length ? `<details class="tk-ct" data-cha="${esc(it[0])}"><summary>Chi tiết</summary><div class="tk-viec">${vs.map((v) => `<label><input type="checkbox" data-viec="${esc(v[0])}"> <span>${esc(v[1])}</span></label>`).join('')}</div></details>` : '';
+      };
+      const levelsOf = (it) => [0].concat(it[3].includes('xem') ? [1] : [], it[3].includes('sua') || fullTuViec(it) ? [2] : []);
       const dis = ro ? ' disabled' : '';
       openSheet(`<div class="st-head"><button type="button" class="st-back" data-cancel aria-label="Quay lại">‹</button><h2>${isNew ? 'Tạo tài khoản' : esc(d.hoTen || d.ten)}${self ? ' <small class="ua-id">(của bạn)</small>' : ''}</h2></div>
         ${ro ? `<div class="notice">🔒 ${esc(u.khongSua)}</div>` : ''}
@@ -4533,7 +4547,7 @@
           <button type="button" class="seg${d.quyen ? '' : ' is-on'}" data-mode="0"${dis}>Theo vai trò</button>
           <button type="button" class="seg${d.quyen ? ' is-on' : ''}" data-mode="1"${dis}>Chỉnh riêng</button>
         </div>
-        <div id="tkPerm" class="tk-perm">${groups.map((g) => `<div class="tk-grp"><b>${esc(g.name)}</b>${g.items.filter((it) => !it[5]).map((it) => `<label class="tk-it"><span>${esc(it[1])}</span><select data-perm="${esc(it[0])}">${levelsOf(it).map((v) => `<option value="${v}">${esc(TK_LV[v] || v)}</option>`).join('')}</select></label>${viecHtml(it[0])}`).join('')}</div>`).join('')}</div>
+        <div id="tkPerm" class="tk-perm">${groups.map((g) => `<div class="tk-grp"><b>${esc(g.name)}</b>${g.items.filter((it) => !it[5]).map((it) => `<label class="tk-it"><span>${esc(it[1])}</span><select data-perm="${esc(it[0])}">${levelsOf(it).map((v) => `<option value="${v}">${TK_LV[v]}</option>`).join('')}</select></label>${viecHtml(it)}`).join('')}</div>`).join('')}</div>
         <h3 class="st-sec">Trên điện thoại</h3>
         <div class="ua-kho ua-bat"><label><input type="checkbox" id="tkDtBat"${d.dt.bat ? ' checked' : ''}${ro || self ? ' disabled' : ''}> Dùng trên điện thoại</label></div>
         <div id="tkDtBox">
@@ -4547,24 +4561,29 @@
       $('sheet').classList.add('is-page');
       let custom = !!d.quyen;
       const sel = () => Array.from($('sheetBody').querySelectorAll('[data-perm]'));
-      const viecs = () => Array.from($('sheetBody').querySelectorAll('[data-viec]'));
-      const mucCao = (k) => { const it = data.items.find((x) => x[0] === k), s = $('sheetBody').querySelector(`[data-perm="${k}"]`); return !!it && !!s && s.value === it[3][it[3].length - 1]; };
-      const paintViec = () => $('sheetBody').querySelectorAll('[data-cha]').forEach((b) => { b.hidden = !mucCao(b.dataset.cha); });
+      const itOf = (k) => data.items.find((x) => x[0] === k), mucOf = (k) => { const c = $('sheetBody').querySelector(`[data-perm="${k}"]`); return c ? +c.value : 0; };
+      const laFile = (c) => c.dataset.viec === c.closest('[data-cha]').dataset.cha + '.file';
+      const viecCuaBox = (k) => Array.from($('sheetBody').querySelectorAll(`[data-cha="${k}"] [data-viec]`));
+      // việc đặt được ở mức đang chọn: xuất file từ View, việc khác chỉ ở Full
+      const datDuoc = (c) => { const m = mucOf(c.closest('[data-cha]').dataset.cha); return laFile(c) ? m === 1 || (m === 2 && !!itOf(c.dataset.viec)) : m === 2; };
+      const paintViec = () => $('sheetBody').querySelectorAll('[data-cha]').forEach((b) => {
+        const cs = viecCuaBox(b.dataset.cha), khoa = ro || !custom || $('tkVai').value === 'admin';
+        cs.forEach((c) => { c.disabled = khoa || !datDuoc(c); });
+        const tat = cs.filter((c) => datDuoc(c) && !c.checked).map((c) => c.nextElementSibling.textContent);
+        b.querySelector('summary').textContent = 'Chi tiết' + (tat.length ? ' · đang tắt: ' + tat.join(', ') : '');
+      });
       const msg = (t) => { const m = $('tkMsg'); m.className = 'notice err'; m.textContent = t; m.hidden = false; m.scrollIntoView({ block: 'nearest' }); };
       // Theo vai trò: hiện mức mặc định (mờ, không sửa); Chỉnh riêng: bắt đầu từ mức đang có.
       const paintPerm = (fromRole) => {
         const role = $('tkVai').value, def = (data.macDinh && data.macDinh[role]) || {};
         const isAdm = role === 'admin';
+        const q = {};
+        data.items.forEach((it) => { const k = it[0]; q[k] = (isAdm ? it[3][it[3].length - 1] : (!custom || fromRole ? def[k] : (d.quyen && k in d.quyen ? d.quyen[k] : def[k]))) || ''; });
         sel().forEach((c) => {
-          const k = c.dataset.perm, it = data.items.find((x) => x[0] === k);
-          const v = isAdm ? it[3][it[3].length - 1] : (!custom || fromRole ? def[k] : (d.quyen && k in d.quyen ? d.quyen[k] : (def[k] || '')));
-          c.value = v || ''; c.disabled = ro || isAdm || !custom;
-          c.closest('.tk-it').classList.toggle('is-off', !c.value);
-        });
-        viecs().forEach((c) => {
-          const k = c.dataset.viec;
-          c.checked = isAdm || (!custom || fromRole ? def[k] : (d.quyen && k in d.quyen ? d.quyen[k] : def[k])) === 'sua';
-          c.disabled = ro || isAdm || !custom;
+          const k = c.dataset.perm, x = tkMucDoc(itOf(k), viecCua(k), q);
+          c.value = String(x.m); c.disabled = ro || isAdm || !custom;
+          c.closest('.tk-it').classList.toggle('is-off', !x.m); c.dataset.muc = x.m;
+          viecCuaBox(k).forEach((v) => { v.checked = laFile(v) ? x.file : x.m === 2 && q[v.dataset.viec] === 'sua'; });
         });
         paintViec();
         $('sheetBody').querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('is-on', (b.dataset.mode === '1') === custom));
@@ -4575,14 +4594,11 @@
         if (e.target.id === 'tkVai') paintPerm(custom);   // đổi vai trò khi đang chỉnh riêng: lấy lại mặc định của vai trò mới
         else if (e.target.id === 'tkDtBat') paintDt();
         else if (e.target.dataset.perm) {
-          e.target.closest('.tk-it').classList.toggle('is-off', !e.target.value);
-          const box = $('sheetBody').querySelector(`[data-cha="${e.target.dataset.perm}"]`);
-          if (box && mucCao(e.target.dataset.perm)) { // vừa nâng lên mức cao nhất: tích sẵn việc theo vai trò
-            const def = (data.macDinh && data.macDinh[$('tkVai').value]) || {}, cs = Array.from(box.querySelectorAll('[data-viec]'));
-            if (cs.every((c) => !c.checked)) cs.forEach((c) => { c.checked = def[c.dataset.viec] === 'sua'; });
-          }
+          const m = +e.target.value; e.target.dataset.muc = m;
+          e.target.closest('.tk-it').classList.toggle('is-off', !m);
+          viecCuaBox(e.target.dataset.perm).forEach((c) => { c.checked = laFile(c) ? m > 0 : m === 2; }); // chọn mức = bật đủ mọi việc của mức đó
           paintViec();
-        }
+        } else if (e.target.dataset.viec) paintViec();
       };
       $('sheetBody').oninput = (e) => { if (e.target.id === 'tkHo' && isNew && !$('tkTen').dataset.touched) $('tkTen').value = pqUserId(e.target.value); if (e.target.id === 'tkTen') e.target.dataset.touched = '1'; };
       const run = async (btn, action, extra, okText) => {
@@ -4614,7 +4630,15 @@
         const dtBat = $('tkDtBat').checked;
         if (dtBat && $('tkDtQuyen').value !== 'quantri' && !kho.length && !confirm('Chưa chọn kho điện thoại nào — người này sẽ không xem được gì trên điện thoại. Vẫn lưu?')) return;
         let quyen = null;
-        if (custom) { quyen = {}; sel().forEach((c) => { quyen[c.dataset.perm] = c.value; }); viecs().forEach((c) => { if (mucCao(c.closest('[data-cha]').dataset.cha)) quyen[c.dataset.viec] = c.checked ? 'sua' : ''; }); }
+        if (custom) {
+          quyen = {};
+          sel().forEach((c) => {
+            const k = c.dataset.perm, it = itOf(k), m = +c.value, vs = viecCuaBox(k), f = vs.find(laFile);
+            quyen[k] = tkMucGhi(it, m, !f || f.checked);
+            if (fullTuViec(it)) viecCua(k).forEach((v) => { quyen[v[0]] = m === 2 ? 'sua' : ''; });
+            else if (m === 2) vs.forEach((v) => { if (itOf(v.dataset.viec)) quyen[v.dataset.viec] = v.checked ? 'sua' : ''; });
+          });
+        }
         const body = { u: { ten, hoTen, vaiTro: $('tkVai').value, dangDung: $('tkDung').checked, quyen, email: $('tkEmail').value.trim(), matKhau: mk || undefined,
           dt: { bat: dtBat, quyen: $('tkDtQuyen').value, kho } }, moi: isNew };
         if (!isNew && mk && !confirm(`Đặt mật khẩu mới cho "${d.hoTen || d.ten}"?\nMật khẩu cũ không dùng được nữa (cả máy tính và điện thoại).`)) return;

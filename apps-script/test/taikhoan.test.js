@@ -40,7 +40,7 @@ assert.deepStrictEqual(r.users.map((u) => u.ten).sort(), ['admin', 'qt1', 'xem1'
 assert.ok(r.users.find((u) => u.ten === 'admin').khongSua, 'admin chỉ sửa trên PC');
 assert.strictEqual(r.users.find((u) => u.ten === 'xem1').khongSua, '');
 assert.deepStrictEqual(r.chiDt.map((u) => u.ten), ['riengdt']);
-assert.strictEqual(r.items.length, 78, 'không phải Quản trị PC: ẩn 8 quyền nhạy cảm');
+assert.strictEqual(r.items.length, 97, 'không phải Quản trị PC: ẩn 8 quyền nhạy cảm');
 assert.ok(!r.items.some((i) => i[4]) && !('khoiphuc' in r.macDinh.manager));
 assert.strictEqual(r.macDinh.staff.m1, 'xuat'); assert.strictEqual(r.macDinh.manager.m1, 'sua');
 
@@ -116,7 +116,7 @@ assert.ok(r.ok, r.error); assert.strictEqual(pq().find((x) => x.ten === 'qt2').k
 
 // 10) ĐT 3.7: quyền nhạy cảm + không tự nâng quyền. qt1 = Quản trị điện thoại nhưng ở PC là Quản lý
 const APP = 'app-token-chung-0123', quyenOf = (t) => { const q = tkRows().find((u) => u.username === t).quyen; return q ? JSON.parse(q) : null; };
-r = G.__post({ action: 'tk.list', token: APP }); assert.strictEqual(r.items.length, 86, 'Quản trị thấy đủ');
+r = G.__post({ action: 'tk.list', token: APP }); assert.strictEqual(r.items.length, 105, 'Quản trị thấy đủ');
 const qt = (u, moi) => dt('qt1', 'qtpass1', 'tk.luu', { u: Object.assign({ hoTen: 'X', vaiTro: 'manager', dangDung: true, quyen: null, dt: { bat: true, quyen: 'quanly', kho: ['M01'] } }, u), moi });
 const def = G.tkMacDinh_('manager');
 err(qt({ ten: 'qt1', quyen: Object.assign({}, def, { m1: 'xem' }), dt: { bat: true, quyen: 'quantri', kho: ['M01'] } }), /tự đổi quyền/);
@@ -156,5 +156,12 @@ assert.strictEqual(quyenOf('nv12')['m7.xoa'], '');
 
 // màn hình chưa có trong bảng quyền riêng → danh sách trả mức đang có hiệu lực, không phải mặc định vai trò
 assert.deepStrictEqual([G.tkDuKhoa_({ m1: 'sua' }).m2, G.tkDuKhoa_({ m1: 'sua' }).m9vt, G.tkDuKhoa_(null)], ['', 'xem', null]);
+
+// 12) DT-3.9: tắt riêng xuất file ở Full — thiếu khóa thì vẫn được xuất; người không được xuất thì không cấp quyền xuất cho người khác
+assert.strictEqual(hl('manager', { m7: 'sua' })['m7.file'], 'sua'); assert.strictEqual(hl('manager', { m7: 'sua', 'm7.file': '' })['m7.file'], '');
+r = G.__post({ action: 'tk.luu', token: APP, u: { ten: 'qt1', hoTen: 'Q', vaiTro: 'manager', dangDung: true, quyen: Object.assign({}, def, { 'm7.file': '' }), dt: { bat: true, quyen: 'quantri', kho: ['M01'] } } });
+assert.ok(r.ok, r.error);
+err(qt({ ten: 'nv13', matKhau: 'nv13pass', quyen: Object.assign({}, def, { m7: 'xuat' }) }, true), /Tồn vị trí · Xuất file/);
+r = qt({ ten: 'nv13', matKhau: 'nv13pass', quyen: Object.assign({}, def, { m7: 'xem' }) }, true); assert.ok(r.ok, r.error);
 
 console.log('taikhoan.test.js: đạt');
